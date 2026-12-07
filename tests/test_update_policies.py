@@ -10,12 +10,14 @@ from typing import Any
 
 import anyio
 import pytest
+from sqlalchemy import select
 
+from drydock import feed as feed_module
 from drydock.jobs import dispatcher as dispatcher_module
 from drydock.jobs import scheduler as scheduler_module
 from drydock.jobs.dispatcher import DispatchError
 from drydock.jobs.runlog import RunLog
-from drydock.models import NotificationTarget, Run, UpdatePolicy
+from drydock.models import NotificationTarget, Run, UpdatePolicy, User
 from drydock.updates.check import HostChecks
 from drydock.updates.versions import stack_runs
 from tests.conftest import Browser, add_user
@@ -251,6 +253,7 @@ async def test_policy_runs_tell_their_target(admin: Browser) -> None:
             ("failed", "failed", "boom"),
             ("partial", "done", "The registry could not be asked about db"),
             ("nothing", "done", None),
+            ("unasked", "failed", "The registry could not be asked about web"),
         ):
             run = Run(
                 job_id=None,
@@ -261,8 +264,8 @@ async def test_policy_runs_tell_their_target(admin: Browser) -> None:
                     {"update": {"policy_id": policy.id}, "changes": CHANGES[:1], "current": KEPT}
                 ),
                 error=error,
-                # An update that found nothing newer ends without starting.
-                started_at=None if key == "nothing" else datetime.now(UTC),
+                # An update that found nothing newer, or could not ask, ends without starting.
+                started_at=None if key in ("nothing", "unasked") else datetime.now(UTC),
             )
             db.add(run)
             db.flush()
@@ -284,10 +287,9 @@ async def test_policy_runs_tell_their_target(admin: Browser) -> None:
     ((_, _, title, body, _),) = notifier._load(runs["done"])
     assert title == "drydock: update of web succeeded"
     assert "web: 1.27.2 → <b>1.27.3</b>\n" in body
-    ((_, _, title, body, failure),) = notifier._load(runs["nothing"])
-    assert title == "drydock: update of web found nothing to update"
-    assert failure is None, "sent as info: neither a failure nor a success"
-    assert "found nothing to update." in body and "db: 16.4" in body
+    assert notifier._load(runs["nothing"]) == [], "nothing to update: not told"
+    ((_, _, title, _, failure),) = notifier._load(runs["unasked"])
+    assert title == "drydock: update of web failed" and failure, "never started, still told"
 
 
 async def test_a_missed_policy_fire_is_audited_and_rung(admin: Browser) -> None:
@@ -559,7 +561,7 @@ async def test_the_runs_pages_show_what_an_update_moved(admin: Browser) -> None:
 
 
 async def test_an_update_that_found_nothing_newer_says_so(admin: Browser) -> None:
-    """Done without ever starting: up to date on the runs pages and the bell, not done."""
+    """Done without ever starting: up to date on the runs pages, not done; no bell."""
     with admin.app.state.sessionmaker() as db, db.begin():
         run = Run(
             kind="update",
@@ -579,5 +581,25 @@ async def test_an_update_that_found_nothing_newer_says_so(admin: Browser) -> Non
     assert "Unchanged" in page and "db: 16.4" in page and "side: 121212121212" in page
     assert "Started" not in page, "it never started; not 'not yet'"
     feed = (await admin.get("/feed")).text
-    assert "Update of stack app: up to date" in feed and "db: 16.4" in feed
-    assert "Update of stack app: done" not in feed
+    assert "Update of stack app" not in feed, "nothing to update: no bell"
+    with admin.app.state.sessionmaker() as db:
+        user = db.scalars(select(User).where(User.username == "admin")).one()
+        assert feed_module.unread(db, user) == 0
+    # Never started but done with an error, or failed: those still ring.
+    with admin.app.state.sessionmaker() as db, db.begin():
+        for label, status, error in (("in part", "done", "boom"), ("failed", "failed", None)):
+            db.add(
+                Run(
+                    kind="update",
+                    status=status,
+                    error=error,
+                    target_label=f"stack {label}",
+                    plan=json.dumps({"update": {}, "changes": [], "current": KEPT}),
+                    finished_at=datetime.now(UTC),
+                )
+            )
+    feed = (await admin.get("/feed")).text
+    assert "Update of stack in part" in feed and "Update of stack failed" in feed
+    assert "Update of stack app" not in feed
+    with admin.app.state.sessionmaker() as db:
+        assert feed_module.unread(db, user) == 2

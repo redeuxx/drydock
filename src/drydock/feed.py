@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from drydock.jobs.targets import MAX_TARGETS
 from drydock.models import AuditEvent, Job, Run, User
 from drydock.security.rbac import Role
-from drydock.updates.versions import update_changes, update_current
+from drydock.updates.versions import update_changes
 
 DROPDOWN = 8
 PAGE = 100
@@ -65,10 +65,7 @@ class JobRun:
 
     @property
     def level(self) -> str:
-        """error, warning, success, or info while a target has not ended or for an
-        update that found nothing to update."""
-        if self.first.outcome == "up_to_date":
-            return "info"
+        """error, warning, success, or info while a target has not ended."""
         statuses = {r.status for r in self.runs}
         if statuses - {"done", "cancelled", *OPEN}:
             return "error"
@@ -78,10 +75,7 @@ class JobRun:
 
     @property
     def versions(self) -> list[str]:
-        """What an update moved each container from and to, or what each runs when it
-        found nothing to update."""
-        if self.first.outcome == "up_to_date":
-            return update_current(self.first)
+        """What an update moved each container from and to."""
         return update_changes(self.first) if self.first.kind == "update" else []
 
     @property
@@ -162,7 +156,16 @@ def read_since(user: User) -> datetime:
 
 
 def run_filters(user: User) -> list[Any]:
-    filters = [Run.finished_at.is_not(None)]
+    # An update that found nothing to update (Run.outcome up_to_date) is not worth a bell.
+    filters = [
+        Run.finished_at.is_not(None),
+        or_(
+            Run.kind != "update",
+            Run.status != "done",
+            Run.started_at.is_not(None),
+            Run.error.is_not(None),
+        ),
+    ]
     if user.role < Role.admin:
         filters.append(Run.kind == "backup")
     return filters
