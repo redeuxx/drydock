@@ -1,13 +1,25 @@
 {% extends "base.html" %}
-{% from "_macros.html" import alerts, submit %}
+{% from "_macros.html" import submit %}
 {% from "_interval.html" import scan_interval %}
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1 class="mb-1 text-3xl font-bold">Settings</h1>
 <p class="mb-4 opacity-70">These apply to all of drydock, for every user; any admin can change them, and each change is in the audit log. Your own password, preferences and sessions are under <a class="link" href="/account">Account</a>.</p>
+{# The outcome of a save floats in the corner (frontend/app.ts dismisses it). #}
+{% if saved %}
+<div class="toast toast-end z-50" data-toast="auto">
+  <div role="status" class="alert alert-success" data-focus-result><span>Settings saved.</span></div>
+</div>
+{% elif errors %}
+<div class="toast toast-end z-50" data-toast>
+  <div role="alert" class="alert alert-error">
+    <span>Settings not saved. {{ errors|join(" ") }}</span>
+    <button type="button" class="btn btn-sm btn-ghost" data-toast-close>Dismiss</button>
+  </div>
+</div>
+{% endif %}
 <section class="card bg-base-100 shadow-sm">
   <div class="card-body">
-    {{ alerts(errors) }}
     <form method="post" action="/settings" hx-post="/settings" hx-nonce="{{ csp_nonce }}" class="flex flex-col items-start gap-1">
       <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
       <label class="fieldset-legend" for="update-check-hours">Check for newer images</label>

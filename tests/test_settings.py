@@ -32,7 +32,18 @@ async def test_admins_set_how_often_updates_are_checked(admin: Browser) -> None:
     for wrong in ("5", "-1", "x", ""):
         refused = await admin.post("/settings", {"update_check_hours": wrong})
         assert refused.status_code == 422 and "Choose one of the intervals." in refused.text
+        assert "Settings not saved." in refused.text and "data-toast-close" in refused.text
     assert admin.sql("SELECT update_check_hours FROM installation") == [(0,)]
+
+    # htmx gets the page back, with a toast that says so; a plain GET shows none.
+    htmx = {"HX-Request": "true"}
+    saved = await admin.post("/settings", {"update_check_hours": "1"}, headers=htmx)
+    assert saved.status_code == 200 and 'data-toast="auto"' in saved.text
+    assert "HX-Redirect" not in saved.headers
+    assert "Settings saved." in saved.text
+    assert '<option value="1" selected>Every hour</option>' in saved.text
+    assert "Settings saved." not in (await admin.get("/settings")).text
+    await admin.post("/settings", {"update_check_hours": "0"})
 
     # The scan interval, in the same form.
     assert '<option value="24" selected>Every day</option>' in (await admin.get("/settings")).text

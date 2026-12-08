@@ -258,6 +258,38 @@ document.addEventListener("click", (event) => {
   }
 });
 
+// TOASTS
+//
+// A toast (data-toast, such as the settings page's after a save) floats over the page's
+// corner. One that reports success (data-toast="auto") goes away by itself after a few
+// seconds, but not while it holds focus or the pointer; an error stays until its Dismiss
+// button (data-toast-close) is pressed, which hands focus to the page's heading.
+
+const TOAST_MS = 6000;
+
+function fadeLater(toast: HTMLElement): void {
+  window.setTimeout(() => {
+    if (toast.matches(":hover, :focus-within")) fadeLater(toast);
+    else toast.remove();
+  }, TOAST_MS);
+}
+
+function armToasts(): void {
+  for (const toast of document.querySelectorAll<HTMLElement>('[data-toast="auto"]')) {
+    fadeLater(toast);
+  }
+}
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element) || !event.target.closest("[data-toast-close]")) return;
+  event.target.closest("[data-toast]")?.remove();
+  const heading = document.querySelector<HTMLElement>("#main h1");
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus();
+  }
+});
+
 // A table row's actions are a popover menu (ul.menu[popover]). Opening a modal from it does
 // not close it, so picking any item does; the item's own action (a dialog, a submit) runs
 // after this listener all the same.
@@ -500,11 +532,13 @@ document.addEventListener(
 
 showFavourites();
 restoreList();
+armToasts();
 document.addEventListener("htmx:after:swap", (event) => {
   const target = event.detail.ctx?.target;
   if (target instanceof HTMLElement && target.id === "main") {
     showFavourites();
     restoreList();
+    armToasts();
   }
 });
 

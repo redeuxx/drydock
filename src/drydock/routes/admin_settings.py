@@ -26,7 +26,7 @@ from drydock.models import (
 from drydock.routes.auth import FormStr, client_ip
 from drydock.security.rbac import Role, require_recent_auth, require_role
 from drydock.security.sessions import Auth
-from drydock.templating import render, see_other
+from drydock.templating import is_htmx, render, see_other
 
 router = APIRouter()
 
@@ -42,6 +42,7 @@ def settings_page(
     errors: list[str],
     status_code: int = 200,
     secret_keys: list[str] | None = None,
+    saved: bool = False,
 ) -> Response:
     targets = db.execute(
         select(NotificationTarget.id, NotificationTarget.name, NotificationTarget.enabled).order_by(
@@ -61,6 +62,7 @@ def settings_page(
         security_target_id=row.security_target_id,
         errors=errors,
         secret_keys=secret_keys,
+        saved=saved,
     )
 
 
@@ -85,7 +87,9 @@ def settings_submit(
 ) -> Response:
     """The update checker and the scanner read their intervals at their next loop (at most
     5 minutes). A form without the scan interval or the security target (an older page)
-    keeps them (an empty field is no field to FastAPI); "none" is the bell only."""
+    keeps them (an empty field is no field to FastAPI); "none" is the bell only. The page
+    shows the outcome as a toast: htmx gets the page back with it. A plain form that saves
+    gets a redirect and no toast."""
     row = db.scalars(select(Installation)).one()
     hours = as_hours(update_check_hours)
     scan_hours = as_hours(security_scan_hours) if security_scan_hours else row.security_scan_hours
@@ -127,7 +131,9 @@ def settings_submit(
         },
     )
     db.commit()
-    return see_other(request, "/settings")
+    if not is_htmx(request):
+        return see_other(request, "/settings")
+    return settings_page(request, auth, db, row, [], saved=True)
 
 
 @router.post("/settings/secret-key")
