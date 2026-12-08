@@ -5,7 +5,7 @@
 {% block title %}Security{% endblock %}
 {% block content %}
 <h1 class="mb-1 text-3xl font-bold">Security</h1>
-<p class="mb-4 max-w-prose text-sm opacity-70">Known vulnerabilities in the images your containers and stacks use, found by both Trivy and Grype. Drydock brings both vulnerability databases up to date before each scan, then exports each image from its host and scans it; nothing runs on the hosts. {% if hours %}Every image is scanned again: {{ scan_interval(hours)|lower }}{% else %}Images are scanned only when asked{% endif %}{% if auth.user.role >= Role.admin %} (<a class="link" href="/settings">settings</a>){% endif %}.</p>
+<p class="mb-4 text-sm opacity-70">Known vulnerabilities in the images your containers and stacks use, found by both Trivy and Grype. Drydock brings both vulnerability databases up to date before each scan, then exports each image from its host and scans it; nothing runs on the hosts. {% if hours %}Every image is scanned again: {{ scan_interval(hours)|lower }}{% else %}Images are scanned only when asked{% endif %}{% if auth.user.role >= Role.admin %} (<a class="link" href="/settings">settings</a>){% endif %}.</p>
 {% set operator = auth.user.role >= Role.operator %}
 {# Image names and container names come from the hosts, findings from the scanners:
    autoescaped only. #}
