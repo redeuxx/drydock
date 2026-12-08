@@ -140,7 +140,24 @@ def duration(value: timedelta | None) -> str:
     return f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
 
 
+ADVISORY_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9._:-]+")
+
+
+def advisory(vuln_id: object) -> str:
+    """A page about a scanner finding's ID: NVD for a CVE, Debian's tracker for its
+    TEMP- IDs (Trivy), OSV for the rest (GHSA, DSA, GO and the like). Empty when the ID
+    does not look like one, so nothing is linked."""
+    if not isinstance(vuln_id, str) or not ADVISORY_ID_RE.fullmatch(vuln_id):
+        return ""
+    if vuln_id.upper().startswith("CVE-"):
+        return f"https://nvd.nist.gov/vuln/detail/{vuln_id.upper()}"
+    if vuln_id.startswith("TEMP-"):
+        return f"https://security-tracker.debian.org/tracker/{vuln_id}"
+    return f"https://osv.dev/vulnerability/{vuln_id}"
+
+
 env.globals.update(Role=Role, htmx_config=HTMX_CONFIG)
+env.filters["advisory"] = advisory
 env.filters["filesize"] = filesize
 env.filters["ago"] = ago
 env.filters["stamp"] = stamp

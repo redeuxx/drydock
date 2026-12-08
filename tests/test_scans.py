@@ -26,6 +26,7 @@ from drydock.scans import (
     run_tool,
     trivy_findings,
 )
+from drydock.templating import advisory
 from tests.conftest import Browser, add_user
 from tests.test_jobs import add_host
 
@@ -528,6 +529,8 @@ async def test_the_page_lists_images_worst_first_for_every_role(admin: Browser) 
     assert "Scan now" not in page, "operators ask for scans"
     detail = (await admin.get(f"/security/{worst}")).text
     assert "CVE-2022-48174" in detail and "1.36.1-r1" in detail and "site/web" in detail
+    nvd = "https://nvd.nist.gov/vuln/detail/CVE-2022-48174"
+    assert f'href="{nvd}" target="_blank" rel="noopener noreferrer"' in detail
     assert (await admin.get("/security/999999")).status_code == 404
     assert (await admin.post("/security/scan", {"host": str(host)})).status_code == 403
 
@@ -733,3 +736,14 @@ async def test_a_scanner_failing_every_time_keeps_its_findings_and_the_other_is_
     grype.write_text(grype.read_text().replace("exit 2", f"cat {tmp_path / 'grype.json'}"))
     scanner._pass({(one, None)})
     assert stored(admin)[(one, IMAGE_A)].error is None and len(admin.sql(alerts)) == 2
+
+
+def test_finding_ids_link_to_an_advisory() -> None:
+    assert advisory("cve-2025-10585") == "https://nvd.nist.gov/vuln/detail/CVE-2025-10585"
+    assert advisory("GHSA-abcd-1234-wxyz") == "https://osv.dev/vulnerability/GHSA-abcd-1234-wxyz"
+    assert advisory("RHSA-2024:1234") == "https://osv.dev/vulnerability/RHSA-2024:1234"
+    debian = "https://security-tracker.debian.org/tracker/TEMP-0290435-0B57B5"
+    assert advisory("TEMP-0290435-0B57B5") == debian
+    odd = ("", "x", "CVE-1/../evil", "javascript:alert(1)", "GHSA-1?a=b", "CVE-1 2", 'a-"<b>')
+    for vuln_id in (*odd, None, 42):
+        assert advisory(vuln_id) == "", vuln_id

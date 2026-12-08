@@ -20,7 +20,7 @@
       {% for f in findings %}
       <tr>
         <td>{{ severity_badge(f.severity) }}</td>
-        <td class="break-all"><span class="font-mono text-xs">{{ f.id }}</span>{% if f.title %}<div class="text-xs opacity-70 break-words">{{ f.title }}</div>{% endif %}</td>
+        <td class="break-all">{% set url = f.id|advisory %}{% if url %}<a class="link font-mono text-xs" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ f.id }}</a>{% else %}<span class="font-mono text-xs">{{ f.id }}</span>{% endif %}{% if f.title %}<div class="text-xs opacity-70 break-words">{{ f.title }}</div>{% endif %}</td>
         <td class="break-all">{{ f.package }}</td>
         <td class="break-all font-mono text-xs">{{ f.installed }}</td>
         <td class="break-all font-mono text-xs">{{ f.fixed or "" }}</td>
