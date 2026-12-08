@@ -1,12 +1,14 @@
-# Drydock image. Five stages:
+# Drydock image. Seven stages:
 #   frontend  Node LTS: npm ci, tsc, Tailwind CLI, vendored htmx (no Node in the final image)
 #   build     uv: installs the locked dependencies and drydock into /app/.venv
 #   age       the age CLI and its batchpass plugin for archive encryption, checksummed
 #   rclone    the rclone binary for remote storage, checksummed
+#   trivy     the Trivy binary for security scans, checksummed
+#   grype     the Grype binary for security scans, checksummed
 #   runtime   Python slim, uid 10001, works with a read-only root filesystem
-# Every base image is pinned by version and multi-arch index digest. frontend, age and
-# rclone produce the same files for every architecture, so they run on the build
-# platform: a multi-arch build emulates only the build and runtime stages.
+# Every base image is pinned by version and multi-arch index digest. frontend, age,
+# rclone, trivy and grype produce the same files for every architecture, so they run on
+# the build platform: a multi-arch build emulates only the build and runtime stages.
 
 # FRONTEND
 
@@ -81,6 +83,45 @@ RUN set -eu; \
     python -c 'import shutil, sys, zipfile; shutil.copyfileobj(zipfile.ZipFile("/tmp/rclone.zip").open(sys.argv[1]), open("/opt/rclone/rclone", "xb"))' "rclone-v1.76.0-linux-$TARGETARCH/rclone"; \
     chmod 0755 /opt/rclone/rclone
 
+# TRIVY
+
+# Trivy v0.77.0 scans the images the hosts' containers use (drydock/scans.py). The release
+# tarball is checked against the SHA-256 pinned here for each architecture, copied from the
+# release's checksums file; only the trivy binary is kept.
+FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS trivy
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) arch=64bit; sum=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;; \
+      arm64) arch=ARM64; sum=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595 ;; \
+      *) echo "no pinned trivy release for $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    url="https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-$arch.tar.gz"; \
+    python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], "/tmp/trivy.tgz")' "$url"; \
+    echo "$sum  /tmp/trivy.tgz" | sha256sum -c -; \
+    mkdir /opt/trivy; \
+    tar -xzf /tmp/trivy.tgz -C /opt/trivy --no-same-owner trivy; \
+    chmod 0755 /opt/trivy/trivy
+
+# GRYPE
+
+# Grype v0.122.1, the second scanner (drydock/scans.py). Checked like Trivy, against the
+# release's checksums file; only the grype binary is kept.
+FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS grype
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) sum=f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538 ;; \
+      arm64) sum=819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da ;; \
+      *) echo "no pinned grype release for $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    url="https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_$TARGETARCH.tar.gz"; \
+    python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], "/tmp/grype.tgz")' "$url"; \
+    echo "$sum  /tmp/grype.tgz" | sha256sum -c -; \
+    mkdir /opt/grype; \
+    tar -xzf /tmp/grype.tgz -C /opt/grype --no-same-owner grype; \
+    chmod 0755 /opt/grype/grype
+
 # RUNTIME
 
 FROM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS runtime
@@ -113,6 +154,8 @@ RUN rm -r /usr/local/lib/python3.*/site-packages/pip /usr/local/lib/python3.*/si
 COPY --from=build /app/.venv /app/.venv
 COPY --from=age /opt/age /opt/age
 COPY --from=rclone /opt/rclone /opt/rclone
+COPY --from=trivy /opt/trivy /opt/trivy
+COPY --from=grype /opt/grype /opt/grype
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

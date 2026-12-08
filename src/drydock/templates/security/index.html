@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import host_picker, pager with context %}
+{% from "security/_macros.html" import severity_count %}
+{% from "_interval.html" import scan_interval %}
+{% block title %}Security{% endblock %}
+{% block content %}
+<h1 class="mb-1 text-3xl font-bold">Security</h1>
+<p class="mb-4 max-w-prose text-sm opacity-70">Known vulnerabilities in the images your containers and stacks use, found by both Trivy and Grype. Drydock brings both vulnerability databases up to date before each scan, then exports each image from its host and scans it; nothing runs on the hosts. {% if hours %}Every image is scanned again: {{ scan_interval(hours)|lower }}{% else %}Images are scanned only when asked{% endif %}{% if auth.user.role >= Role.admin %} (<a class="link" href="/settings">settings</a>){% endif %}.</p>
+{% set operator = auth.user.role >= Role.operator %}
+{# Image names and container names come from the hosts, findings from the scanners:
+   autoescaped only. #}
+{% if not hosts %}
+<p class="text-sm opacity-70">No host is set up yet.</p>
+{% else %}
+{{ host_picker("/security", hosts, chosen) }}
+{% if notice %}
+<div role="status" class="alert {{ 'alert-success' if notice[1] else 'alert-warning' }} alert-soft mb-3 text-sm"><span>{{ notice[0] }}</span></div>
+{% endif %}
+{% if chosen and not chosen.enabled %}
+<p class="text-sm opacity-70">Disabled: drydock does not connect to this host.</p>
+{% else %}
+{% if scanner.db_errors %}
+<div role="status" class="alert alert-warning alert-soft mb-3 text-sm"><ul>{% for e in scanner.db_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+<div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
+  {% if operator %}
+  <form method="post" action="/security/scan" hx-post="/security/scan" hx-nonce="{{ csp_nonce }}">
+    <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
+    <input type="hidden" name="host" value="{{ host_value or 'all' }}">
+    <button type="submit" class="btn btn-xs"{% if asked %} disabled{% endif %}><span class="spinner" aria-hidden="true"></span>Scan now</button>
+  </form>
+  {% endif %}
+  <span class="opacity-70" role="status">
+    {% if scanner.progress %}Scanning {{ scanner.progress.image }} on {{ scanner.progress.host }} ({{ scanner.progress.index }} of {{ scanner.progress.total }}).
+    {% elif scanner.updating %}Updating the vulnerability databases.
+    {% elif scanner.running %}Reading the hosts' containers.
+    {% elif asked %}A scan is asked for; it starts within a few seconds.{% endif %}
+    {% for name, built in scanner.db_dates.items() if built %}{{ name }} database from {{ built|ago }}{{ "." if loop.last else "," }} {% endfor %}
+  </span>
+</div>
+<div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
+  <span class="opacity-70">{{ count }} image{{ "" if count == 1 else "s" }} in use:</span>
+  {% for s in severities %}{{ severity_count(s, total[s]) }} <span class="opacity-70">{{ s }}</span>{% endfor %}
+</div>
+<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+  <table class="table table-zebra table-sm">
+    <thead><tr><th scope="col">Image</th>{% if not chosen %}<th scope="col">Host</th>{% endif %}<th scope="col">Used by</th>{% for s in severities %}<th scope="col" class="text-center{% if s in ('low', 'unknown') %} max-md:hidden{% endif %}">{{ s|capitalize }}</th>{% endfor %}<th scope="col" class="max-sm:hidden">Fixable</th><th scope="col" class="max-sm:hidden">Scanned</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="break-all"><a class="link" href="/security/{{ r.scan.id }}">{{ r.scan.image or r.scan.image_id[7:19] }}</a>{% if r.scan.error %} <span class="badge badge-soft badge-warning badge-sm whitespace-nowrap" title="{{ r.scan.error }}">scan problem</span>{% endif %}</td>
+        {% if not chosen %}<td>{{ r.host.name }}</td>{% endif %}
+        <td class="break-all">{% for c in r.containers %}{% if c.project %}<span class="badge badge-ghost badge-sm">{{ c.project }}</span> {% endif %}{{ c.name }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+        {# A scan that failed outright found nothing: its counts would read as all clear. #}
+        {% set counted = r.scan.scanned_at and not (r.scan.error and not r.counts.values()|sum) %}
+        {% for s in severities %}<td class="text-center{% if s in ('low', 'unknown') %} max-md:hidden{% endif %}">{% if counted %}{{ severity_count(s, r.counts[s]) }}{% endif %}</td>{% endfor %}
+        <td class="max-sm:hidden">{% if counted %}{{ r.fixable }}{% endif %}</td>
+        <td class="max-sm:hidden">{% if r.scan.scanned_at %}{{ r.scan.scanned_at|ago }}{% else %}<span class="opacity-50">not yet</span>{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="{{ 9 + (0 if chosen else 1) }}">No images scanned {{ "on this host" if chosen else "yet" }}.{% if operator %} Scan now reads which images the containers use and scans them.{% endif %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page, pages, page_url) }}
+{% endif %}
+{% endif %}
+{% endblock %}

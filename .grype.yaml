@@ -133,3 +133,16 @@ ignore:
     fix-state: wont-fix
     package: {name: perl-base, type: deb}
     reason: perl Pod::Text nested =over loop; Pod::Text not installed and drydock never runs perl
+
+  # SCANNER BINARIES (drydock/scans.py), ALSO EXCEPTED IN .trivyignore.yaml
+
+  # Grype v0.122.1 (the latest release) reads ar archives (.deb files inside a scanned image)
+  # with blakesmith/ar, which trusts a negative member size. A crafted image can only crash
+  # or hang that one grype process: it runs unprivileged in drydock's container, is killed
+  # after its timeout, and drydock reports the image's scan as failed. fix-state: not-fixed
+  # lapses by itself once a fixed version exists.
+  # expires 2027-01-31
+  - vulnerability: GHSA-8r27-mm5g-38ww
+    fix-state: not-fixed
+    package: {name: github.com/blakesmith/ar, type: go-module}
+    reason: blakesmith/ar negative member size; at worst one grype scan of a crafted image fails

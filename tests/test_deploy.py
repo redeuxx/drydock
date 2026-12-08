@@ -170,7 +170,7 @@ def test_runtime_image_carries_a_checksummed_rclone() -> None:
     text = (ROOT / "Dockerfile").read_text()
     inline = load_compose("compose.test.yaml")["services"]["tests"]["build"]["dockerfile_inline"]
     pattern = r"(amd64|arm64)\) sum=([0-9a-f]{64}) ;;"
-    stage = text.partition("AS rclone")[2].partition("# RUNTIME")[0]
+    stage = text.partition("AS rclone")[2].partition("# TRIVY")[0]
     inline_stage = inline.partition("AS rclone")[2].partition("\n\n")[0]
     sums = re.findall(pattern, stage)
     assert len(sums) == 2
@@ -186,6 +186,21 @@ def test_runtime_image_carries_a_checksummed_rclone() -> None:
     assert versions == {"v1.76.0"}
 
 
+@pytest.mark.parametrize(
+    ("name", "end", "version"),
+    [("trivy", "# GRYPE", "v0.77.0"), ("grype", "# RUNTIME", "v0.122.1")],
+)
+def test_runtime_image_carries_checksummed_scanners(name: str, end: str, version: str) -> None:
+    """Security scans run Trivy and Grype from /opt, pinned and checked per platform."""
+    text = (ROOT / "Dockerfile").read_text()
+    stage = text.partition(f"AS {name}")[2].partition(end)[0]
+    sums = re.findall(r"(amd64|arm64)\) (?:arch=\w+; )?sum=([0-9a-f]{64}) ;;", stage)
+    assert len(sums) == 2
+    assert "set -eu;" in stage and "sha256sum -c -" in stage and "|| true" not in stage
+    assert set(re.findall(r"releases/download/(v[0-9.]+)/", stage)) == {version}
+    assert ("COPY", f"--from={name} /opt/{name} /opt/{name}") in runtime_stage()
+
+
 def test_every_base_image_is_pinned_by_digest() -> None:
     sources = [
         next(word for word in rest.split() if not word.startswith("--"))
@@ -193,7 +208,7 @@ def test_every_base_image_is_pinned_by_digest() -> None:
         if keyword == "FROM"
     ]
     sources += re.findall(r"--from=(\S+)", (ROOT / "Dockerfile").read_text())
-    stages = {"frontend", "build", "age", "rclone"}
+    stages = {"frontend", "build", "age", "rclone", "trivy", "grype"}
     for source in sources:
         if source in stages:
             continue

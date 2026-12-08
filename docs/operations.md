@@ -21,6 +21,8 @@ docker compose start drydock
 
 To restore it, stop drydock, unpack the copy into an empty `drydock_drydock-data` volume, put the same key file back and start drydock.
 
+The volume also holds the vulnerability databases of the [security scans](security-scans.md) in `scan-cache/` (about 7 GB). They are downloaded again when missing, so a copy can leave them out: add `--exclude ./scan-cache` to the `tar` command above.
+
 ## Upgrading
 
 Drydock migrates its database at startup, and a migration is one-way: an older image refuses to start on a database a newer one has migrated, and archives a newer build writes may not verify in an older one. Archives from older builds restore in newer ones. To upgrade:

@@ -24,7 +24,7 @@ from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from drydock import db
+from drydock import db, scans
 from drydock.config import DEFAULT_PROXIES, ConfigError, Settings, load_settings
 from drydock.crypto import Crypto
 from drydock.hosts import alerts as host_alerts
@@ -53,6 +53,7 @@ from drydock.routes import (
     notifications,
     restore,
     runs,
+    security_scans,
     stacks,
     storage,
     system,
@@ -125,6 +126,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     status: StatusCollector | None = None
     events: EventCollector | None = None
     updates: UpdateChecker | None = None
+    scanner: scans.Scanner | None = None
     dispatcher: Dispatcher | None = None
     scheduler: Scheduler | None = None
     notifier: Notifier | None = None
@@ -142,6 +144,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         status = app.state.status = StatusCollector(app.state.sessionmaker, host_manager)
         events = app.state.events = EventCollector(app.state.sessionmaker, host_manager)
         updates = app.state.updates = UpdateChecker(app.state.sessionmaker, host_manager)
+        scanner = app.state.scans = scans.Scanner(
+            app.state.sessionmaker,
+            host_manager,
+            scans.Tools(
+                scans.TRIVY,
+                scans.GRYPE,
+                settings.data_dir / "scan-cache",
+                settings.staging_dir / "scans",
+            ),
+        )
         # Log reads wait on slow hosts on threads of their own, never the routes' pool.
         app.state.log_limiter = anyio.CapacityLimiter(container_logs.THREADS)
         notifier = app.state.notifier = Notifier(settings, app.state.sessionmaker, app.state.crypto)
@@ -207,6 +219,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # Events stream through the tunnels too, and only one process stores them.
             events.start()
             updates.start()  # asks registries, through the hosts' daemons
+            scanner.start()  # exports images through the hosts' daemons
             await dispatcher.start()
             # Only under the flock: a second process never runs scheduled jobs.
             await scheduler.start()
@@ -230,6 +243,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await events.close()
         if updates is not None:
             await updates.close()
+        if scanner is not None:  # before the tunnels it exports through close
+            await scanner.close()
         if host_manager is not None:
             await host_manager.close()
         engine.dispose()
@@ -360,6 +375,7 @@ def create_app(settings: Settings) -> FastAPI:
         logs,
         activity,
         updates,
+        security_scans,
         admin_settings,
     )
     for module in routers:

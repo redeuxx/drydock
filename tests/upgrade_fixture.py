@@ -243,6 +243,21 @@ async def populate(browser: Browser) -> None:
                     notify_success=True,
                 )
             )
+        if hasattr(models, "ImageScan"):  # added in revision 0023
+            db.add(
+                models.ImageScan(
+                    host_id=local,
+                    image_id="sha256:" + "d" * 64,
+                    image="nginx:1.27",
+                    containers='[{"name": "web", "project": "site"}]',
+                    findings='[{"id": "CVE-2024-6119", "package": "libcrypto3", '
+                    '"installed": "3.1.0-r4", "fixed": "3.1.7-r0", "severity": "high", '
+                    '"title": "", "scanners": ["trivy", "grype"]}]',
+                    summary='{"critical": 0, "high": 1, "medium": 0, "low": 0, "unknown": 0, '
+                    '"fixable": 1}',
+                    scanned_at=now,
+                )
+            )
         if hasattr(models, "DockerEvent"):  # added in revision 0016
             db.add_all(
                 models.DockerEvent(

@@ -1,0 +1,10 @@
+{# Severity badges for the security pages (routes/security_scans.py). #}
+{% set tones = {"critical": "badge-error", "high": "badge-warning", "medium": "badge-info", "low": "badge-ghost", "unknown": "badge-ghost"} %}
+
+{% macro severity_badge(severity) -%}
+<span class="badge badge-soft badge-sm whitespace-nowrap {{ tones.get(severity, 'badge-ghost') }}">{{ severity }}</span>
+{%- endmacro %}
+
+{% macro severity_count(severity, n) -%}
+{% if n %}<span class="badge badge-soft badge-sm whitespace-nowrap {{ tones.get(severity, 'badge-ghost') }}">{{ n }}<span class="sr-only"> {{ severity }}</span></span>{% else %}<span class="opacity-40">0<span class="sr-only"> {{ severity }}</span></span>{% endif %}
+{%- endmacro %}

@@ -85,3 +85,14 @@ vulnerabilities:
     paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
     statement: crypto/tls ECH server memory use; age runs no TLS server
     expired_at: 2026-12-31
+
+  # SCANNER BINARIES (drydock/scans.py), NO FIXED RELEASE YET
+
+  # Grype v0.122.1 (the latest release) reads ar archives (.deb files inside a scanned image)
+  # with blakesmith/ar, which trusts a negative member size. A crafted image can only crash
+  # or hang that one grype process: it runs unprivileged in drydock's container, is killed
+  # after its timeout, and drydock reports the image's scan as failed.
+  - id: GHSA-8r27-mm5g-38ww
+    paths: ["opt/grype/grype"]
+    statement: blakesmith/ar negative member size; at worst one grype scan of a crafted image fails
+    expired_at: 2027-01-31

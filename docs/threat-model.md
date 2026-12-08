@@ -28,6 +28,7 @@ Drydock backs up and restores containers on Docker hosts it reaches through a so
 - Drydock to storage: an allowlist of local roots, and rclone over a private socket with a fixed option allowlist and pinned host keys or certificates.
 - Archives to drydock: signatures, checksums and tar structure checks, then a second pass bound to the same file.
 - Restore plans to hosts: path denylists, risk flags that need a superadmin, and a plan digest the user confirms.
+- Images to the scanners: Trivy and Grype parse the images in use inside the drydock container, without drydock's environment, killed on a timeout, their reports read as capped data.
 
 ## Threats
 
@@ -590,7 +591,7 @@ Drydock backs up and restores containers on Docker hosts it reaches through a so
 ### T40. A weakly configured deployment or a vulnerable image
 
 **Threat:** the container runs as root, with a writable root filesystem or extra capabilities, from an image or binary that can change under it or carries known vulnerabilities, or two drydocks share one `/data`.
-**Defence:** the image runs as uid 10001 with a read-only root filesystem, no capabilities and `no-new-privileges`. Base images are pinned by digest, age and rclone are checksummed, and a second process cannot take the `/data` lock. Every release image is scanned with Trivy and Grype for high and critical vulnerabilities (and with Trivy for secrets) before the tag; findings that cannot be fixed yet need a dated exception in `.trivyignore.yaml` and `.grype.yaml`. Releases carry an SBOM and provenance for amd64 and arm64.
+**Defence:** the image runs as uid 10001 with a read-only root filesystem, no capabilities and `no-new-privileges`. Base images are pinned by digest, age, rclone, Trivy and Grype are checksummed, and a second process cannot take the `/data` lock. Every release image is scanned with Trivy and Grype for high and critical vulnerabilities (and with Trivy for secrets) before the tag; findings that cannot be fixed yet need a dated exception in `.trivyignore.yaml` and `.grype.yaml`. Releases carry an SBOM and provenance for amd64 and arm64.
 **Tests:**
 - `tests/test_deploy.py::test_compose_publishes_drydock_and_hardens_the_container`
 - `tests/test_deploy.py::test_dockerfile_runtime_stage`
@@ -598,6 +599,7 @@ Drydock backs up and restores containers on Docker hosts it reaches through a so
 - `tests/test_deploy.py::test_every_base_image_is_pinned_by_digest`
 - `tests/test_deploy.py::test_runtime_image_carries_a_checksummed_age`
 - `tests/test_deploy.py::test_runtime_image_carries_a_checksummed_rclone`
+- `tests/test_deploy.py::test_runtime_image_carries_checksummed_scanners`
 - `tests/test_lifespan.py::test_second_process_cannot_take_the_flock`
 - `tests/test_deploy.py::test_release_images_are_pinned_by_digest`
 - `tests/test_deploy.py::test_scan_exceptions_say_why_and_expire`
@@ -676,6 +678,19 @@ Drydock backs up and restores containers on Docker hosts it reaches through a so
 - `tests/test_update_policies.py::test_run_now_is_for_operators_and_audited`
 - `tests/test_update_policies.py::test_the_backup_first_must_succeed_unless_told_otherwise`
 
+### T47. Hostile image content reaching the scanners
+
+**Threat:** an image a managed host runs (pulled from a hostile registry, or built by a compromised container's owner) carries files crafted to crash, hang or exploit Trivy or Grype while drydock scans it, or to fill drydock's disk; or scan results become a way to inject script into the security pages.
+**Defence:** both scanners are pinned and checksummed in the image, run as uid 10001 with no capabilities on a read-only root filesystem, get a fixed environment without drydock's own variables (no secret key in it), have stdin closed, and are killed after 30 minutes or when drydock stops. Each image gets its own temporary directory, deleted after the scan and at every start; an export needs room for twice the image plus 1 GiB first and is cut off once it outgrows the size Docker gave, and a full disk ends the scan. Reports are read only up to 64 MiB, parsed as data, every field length-capped, at most 5000 findings kept, and rendered autoescaped; the scanners' own messages go only to the server log. Only images that containers on managed hosts already run are scanned, and scans can be limited to when an operator asks.
+**Tests:**
+- `tests/test_scans.py::test_reports_of_the_wrong_shape_find_nothing`
+- `tests/test_scans.py::test_findings_are_capped_worst_first`
+- `tests/test_scans.py::test_a_scanner_that_takes_too_long_is_killed`
+- `tests/test_scans.py::test_an_export_needs_room_for_the_image`
+- `tests/test_scans.py::test_a_failing_scanner_is_told_without_its_output`
+- `tests/test_scans.py::test_the_scanners_get_no_drydock_environment`
+- `tests/test_scans.py::test_the_page_lists_images_worst_first_for_every_role`
+
 ## Accepted risks
 
 These are known limits of v1. The README and docs/ explain each one to operators; no test can remove them.
@@ -690,3 +705,4 @@ These are known limits of v1. The README and docs/ explain each one to operators
 - **The setup wizard has no token.** Until `/setup` completes, the first visitor to the port becomes superadmin. Whoever installs drydock creates the account right away; the README says so, and drydock warns in its log and on the setup page until then.
 - **No second factor.** TOTP and SSO are deferred.
 - **Plain-HTTP LAN deployments** send the session cookie without `Secure`. Drydock warns at every start.
+- **The scanners run as drydock.** Trivy and Grype parse untrusted image content as uid 10001 in the drydock container, which can read `/data` and the secret key file. A code execution bug in either scanner, reached through a crafted image on a managed host, would give that image's author drydock's control of every host, and a very large image can make them use enough memory to hit the container's limit (T47). Whoever controls such an image already runs code on that host; set scans to "Only when asked" to scan only on demand.

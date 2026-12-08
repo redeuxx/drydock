@@ -1069,6 +1069,14 @@ async def test_the_about_page_names_the_version_and_the_stack(admin: Browser) ->
     assert '<dd class="font-mono">0.4</dd>' in page
     assert "https://pypi.org/project/fastapi/" in page and "rclone" in page
     assert "https://github.com/rclone/rclone/releases/tag/v1.76.0" in page
+    assert "Trivy" in page and "Grype" in page, "named even where the binaries are absent"
+
+
+def test_a_version_on_a_later_line_is_found(tmp_path: Path) -> None:
+    tool = tmp_path / "grype"
+    tool.write_text("#!/bin/sh\necho 'Application: grype'\necho 'Version: 0.122.1'\n")
+    tool.chmod(0o700)
+    assert system.binary_version(tool, ["version"]) == "0.122.1"
 
 
 async def test_the_about_page_links_the_build_commit(

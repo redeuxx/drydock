@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "security/_macros.html" import severity_badge, severity_count %}
+{% block title %}Security: {{ row.scan.image }}{% endblock %}
+{% block content %}
+<p class="mb-1 text-sm"><a class="link" href="/security?host={{ row.host.id }}">Security</a></p>
+<h1 class="mb-1 text-2xl font-bold break-all">{{ row.scan.image or row.scan.image_id[7:19] }}</h1>
+<p class="mb-4 text-sm opacity-70 break-all">On {{ row.host.name }}, image <span class="font-mono">{{ row.scan.image_id[7:19] }}</span>; used by {% for c in row.containers %}{% if c.project %}{{ c.project }}/{% endif %}{{ c.name }}{% if not loop.last %}, {% endif %}{% endfor %}. {% if row.scan.scanned_at %}Scanned {{ row.scan.scanned_at|stamp }}.{% else %}Not scanned yet.{% endif %}</p>
+{% if row.scan.error %}
+<div role="status" class="alert alert-warning alert-soft mb-3 text-sm"><span>{{ row.scan.error }}{% if findings %} The findings below may be incomplete, or from an earlier scan.{% endif %}</span></div>
+{% endif %}
+{% if row.scan.scanned_at and not (row.scan.error and not findings) %}
+<div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
+  {% for s in severities %}{{ severity_count(s, row.counts[s]) }} <span class="opacity-70">{{ s }}</span>{% endfor %}
+  <span class="opacity-70">; {{ row.fixable }} with a fixed version</span>
+</div>
+<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+  <table class="table table-zebra table-sm">
+    <thead><tr><th scope="col">Severity</th><th scope="col">Vulnerability</th><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Fixed in</th><th scope="col" class="max-md:hidden">Found by</th></tr></thead>
+    <tbody>
+      {% for f in findings %}
+      <tr>
+        <td>{{ severity_badge(f.severity) }}</td>
+        <td class="break-all"><span class="font-mono text-xs">{{ f.id }}</span>{% if f.title %}<div class="text-xs opacity-70 break-words">{{ f.title }}</div>{% endif %}</td>
+        <td class="break-all">{{ f.package }}</td>
+        <td class="break-all font-mono text-xs">{{ f.installed }}</td>
+        <td class="break-all font-mono text-xs">{{ f.fixed or "" }}</td>
+        <td class="max-md:hidden">{{ (f.scanners or [])|map("capitalize")|join(", ") }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">No known vulnerabilities.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

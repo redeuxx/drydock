@@ -1,4 +1,4 @@
-"""The settings page and the update checker's interval."""
+"""The settings page and the update checker's and the scanner's intervals."""
 
 import base64
 
@@ -21,7 +21,7 @@ async def test_admins_set_how_often_updates_are_checked(admin: Browser) -> None:
     assert done.status_code == 303 and done.headers["location"] == "/settings"
     assert admin.sql("SELECT update_check_hours FROM installation") == [(0,)]
     assert admin.sql("SELECT details FROM audit_events WHERE action = 'settings.update'") == [
-        ('{"update_check_hours": 0, "was": 6}',)
+        ('{"scan_was": 24, "security_scan_hours": 24, "update_check_hours": 0, "was": 6}',)
     ]
     checker._load_hosts()
     assert checker._every == 0, "read at the next loop: never by itself"
@@ -30,6 +30,18 @@ async def test_admins_set_how_often_updates_are_checked(admin: Browser) -> None:
         refused = await admin.post("/settings", {"update_check_hours": wrong})
         assert refused.status_code == 422 and "Choose one of the intervals." in refused.text
     assert admin.sql("SELECT update_check_hours FROM installation") == [(0,)]
+
+    # The scan interval, in the same form.
+    assert '<option value="24" selected>Every day</option>' in (await admin.get("/settings")).text
+    done = await admin.post("/settings", {"update_check_hours": "0", "security_scan_hours": "168"})
+    assert done.status_code == 303
+    assert admin.sql("SELECT security_scan_hours FROM installation") == [(168,)]
+    for wrong in ("5", "-1", "x", "²"):
+        refused = await admin.post(
+            "/settings", {"update_check_hours": "0", "security_scan_hours": wrong}
+        )
+        assert refused.status_code == 422
+    assert admin.sql("SELECT security_scan_hours FROM installation") == [(168,)]
 
     await add_user(admin, "runner", "operator")
     await admin.login("runner")

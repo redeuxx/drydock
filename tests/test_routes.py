@@ -20,7 +20,7 @@ from drydock.hosts.manager import HostManager
 from drydock.hosts.status import ContainerStatus, HostSnapshot
 from drydock.jobs.dispatcher import Dispatcher, Target
 from drydock.jobs.runlog import RunLog, log_path
-from drydock.models import Backup, Run, UpdatePolicy, utcnow
+from drydock.models import Backup, ImageScan, Run, UpdatePolicy, utcnow
 from drydock.notify import Notifier
 from drydock.restore import apply as restore_apply
 from drydock.restore import plan as restore_plan
@@ -105,6 +105,7 @@ EXPECTED_MIN_ROLE = [
     ({"POST"}, re.compile(r"^/stacks/actions$"), Role.operator),
     ({"POST"}, re.compile(r"^/(stacks|images)/check-updates$"), Role.operator),
     ({"POST"}, re.compile(r"^/images/(remove|prune)$"), Role.admin),
+    ({"POST"}, re.compile(r"^/security/scan$"), Role.operator),
     ({"GET"}, re.compile(r"^/containers/[^/]+/[^/]+/inspect$"), Role.admin),
     ({"GET"}, re.compile(r"^/logs"), Role.admin),
     ({"POST"}, re.compile(r"^/activity/clear$"), Role.admin),
@@ -139,6 +140,9 @@ INVENTORY = {
     ("GET", "/images"),
     ("POST", "/images/remove"),
     ("POST", "/images/prune"),
+    ("GET", "/security"),
+    ("GET", "/security/{scan_id}"),
+    ("POST", "/security/scan"),
     ("POST", "/containers/actions"),
     ("POST", "/containers/check-updates"),
     ("POST", "/containers/update"),
@@ -287,6 +291,7 @@ def fill(path: str, user_id: int, **ids: int) -> str:
         "container_id",
         "policy_id",
         "backup_id",
+        "scan_id",
     ):
         path = path.replace("{" + name + "}", str(ids.get(name, user_id)))
     return path.replace("{user_id}", str(user_id))
@@ -427,8 +432,10 @@ async def add_backup_objects(browser: Browser, host_id: int) -> dict[str, int]:
             name="weekly", host_id=host_id, target_type="container", target="web", cron="0 4 * * 0"
         )
         db.add(policy)
+        scan = ImageScan(host_id=host_id, image_id="sha256:" + "c" * 64, image="web:1")
+        db.add(scan)
         db.flush()
-        run_id, restore_id, policy_id = run.id, restore.id, policy.id
+        run_id, restore_id, policy_id, scan_id = run.id, restore.id, policy.id, scan.id
     RunLog(log_path(browser.settings.data_dir, run_id))("A line.")
     return {
         "storage_id": storage_id,
@@ -438,6 +445,7 @@ async def add_backup_objects(browser: Browser, host_id: int) -> dict[str, int]:
         "restore_id": restore_id,
         "target_id": target_id,
         "policy_id": policy_id,
+        "scan_id": scan_id,
     }
 
 
@@ -714,6 +722,7 @@ AUDITED_SUCCESS = [
     ("/settings", {"update_check_hours": "12"}, "settings.update", 303),
     ("/settings/secret-key", {}, "settings.secret_key_reveal", 200),
     ("/images/check-updates", {"host": "{host_id}"}, "container.check_updates", 303),
+    ("/security/scan", {"host": "{host_id}"}, "security.scan", 303),
     # Docker's side faked (Dispatcher.submit_update): a run starts.
     ("/containers/update", {"host": "{host_id}", "container": "c" * 64}, "container.update", 303),
     # The stack faked in the status cache, the run in Dispatcher.submit_update.

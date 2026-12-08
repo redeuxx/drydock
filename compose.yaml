@@ -87,6 +87,7 @@ services:
       # containers and keeps only a few fields (docs/hosts.md, Activity).
       EVENTS: "1"
       EXEC: "1"
+      # Includes the image export (GET /images/<id>/get) that security scans read.
       IMAGES: "1"
       INFO: "1"
       NETWORKS: "1"

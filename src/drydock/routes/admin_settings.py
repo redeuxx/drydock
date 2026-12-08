@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from drydock import audit
 from drydock.db import get_db
-from drydock.models import UPDATE_CHECK_HOURS, Installation
+from drydock.models import SECURITY_SCAN_HOURS, UPDATE_CHECK_HOURS, Installation
 from drydock.routes.auth import FormStr, client_ip
 from drydock.security.rbac import Role, require_recent_auth, require_role
 from drydock.security.sessions import Auth
@@ -31,7 +31,7 @@ Superadmin = Annotated[Auth, Depends(require_role(Role.superadmin))]
 def settings_page(
     request: Request,
     auth: Auth,
-    hours: int,
+    row: Installation,
     errors: list[str],
     status_code: int = 200,
     secret_keys: list[str] | None = None,
@@ -41,17 +41,23 @@ def settings_page(
         "settings.html",
         status_code,
         auth=auth,
-        hours=hours,
+        hours=row.update_check_hours,
         choices=UPDATE_CHECK_HOURS,
+        scan_hours=row.security_scan_hours,
+        scan_choices=SECURITY_SCAN_HOURS,
         errors=errors,
         secret_keys=secret_keys,
     )
 
 
+def as_hours(value: str) -> int:
+    """A plain ASCII number of hours; -1 for anything else ("²".isdigit() is true)."""
+    return int(value) if value.isascii() and value.isdigit() and len(value) < 6 else -1
+
+
 @router.get("/settings")
 def settings(request: Request, auth: Admin, db: Session = Depends(get_db)) -> Response:
-    hours = db.scalars(select(Installation)).one().update_check_hours
-    return settings_page(request, auth, hours, [])
+    return settings_page(request, auth, db.scalars(select(Installation)).one(), [])
 
 
 @router.post("/settings")
@@ -59,25 +65,32 @@ def settings_submit(
     request: Request,
     auth: Admin,
     update_check_hours: FormStr = "",
+    security_scan_hours: FormStr = "",
     db: Session = Depends(get_db),
 ) -> Response:
-    """The update checker reads the interval at its next loop (at most 5 minutes)."""
+    """The update checker and the scanner read their intervals at their next loop (at most
+    5 minutes). A form without the scan interval (an older page) keeps it."""
     row = db.scalars(select(Installation)).one()
-    hours = int(update_check_hours) if update_check_hours.isdigit() else -1
-    if hours not in UPDATE_CHECK_HOURS:
+    hours = as_hours(update_check_hours)
+    scan_hours = as_hours(security_scan_hours) if security_scan_hours else row.security_scan_hours
+    if hours not in UPDATE_CHECK_HOURS or scan_hours not in SECURITY_SCAN_HOURS:
         db.rollback()
-        return settings_page(
-            request, auth, row.update_check_hours, ["Choose one of the intervals."], 422
-        )
-    before = row.update_check_hours
+        return settings_page(request, auth, row, ["Choose one of the intervals."], 422)
+    before = (row.update_check_hours, row.security_scan_hours)
     row.update_check_hours = hours
+    row.security_scan_hours = scan_hours
     audit.record(
         db,
         actor=auth.user.username,
         action="settings.update",
         target="settings",
         ip=client_ip(request),
-        details={"update_check_hours": hours, "was": before},
+        details={
+            "update_check_hours": hours,
+            "was": before[0],
+            "security_scan_hours": scan_hours,
+            "scan_was": before[1],
+        },
     )
     db.commit()
     return see_other(request, "/settings")
@@ -99,5 +112,6 @@ def reveal_secret_key(
         details={"count": len(keys)},
     )
     db.commit()
-    hours = db.scalars(select(Installation)).one().update_check_hours
-    return settings_page(request, auth, hours, [], secret_keys=keys)
+    return settings_page(
+        request, auth, db.scalars(select(Installation)).one(), [], secret_keys=keys
+    )

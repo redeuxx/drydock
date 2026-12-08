@@ -187,6 +187,34 @@ class Installation(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     instance_id: Mapped[str] = mapped_column(String(32))
     update_check_hours: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    security_scan_hours: Mapped[int] = mapped_column(Integer, default=24, server_default="24")
+
+
+# The choices the settings page offers; 0: only when asked from the security page.
+SECURITY_SCAN_HOURS = (0, 6, 12, 24, 72, 168)
+
+
+class ImageScan(Base):
+    """What Trivy and Grype found in an image a host's containers use (drydock/scans.py).
+    One row per host and image ID; a row goes when no container uses the image any more,
+    and with its host."""
+
+    __tablename__ = "image_scans"
+    __table_args__ = (UniqueConstraint("host_id", "image_id", name="uq_image_scans_image"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id", ondelete="CASCADE"))
+    image_id: Mapped[str] = mapped_column(String(71))  # sha256:<64 hex>
+    image: Mapped[str] = mapped_column(String(500))  # the reference a container names
+    # JSON: [{"name", "project"}], the containers using it when the host was last read.
+    containers: Mapped[str] = mapped_column(Text, default="[]")
+    # JSON: [{"id", "package", "installed", "fixed", "severity", "title", "scanners"}],
+    # read only for one image's page.
+    findings: Mapped[str] = mapped_column(Text, default="[]", deferred=True)
+    # JSON: findings per severity and "fixable", for the list (scans.summary).
+    summary: Mapped[str] = mapped_column(Text, default="{}")
+    scanned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    error: Mapped[str | None] = mapped_column(Text, default=None)  # safe to show
 
 
 # BACKUPS

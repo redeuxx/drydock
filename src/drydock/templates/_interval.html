@@ -1,0 +1,4 @@
+{# How often, for the settings page's scan interval and the security page. #}
+{% macro scan_interval(h) -%}
+{% if h == 0 %}Only when asked{% elif h == 168 %}Every week{% elif h == 24 %}Every day{% elif h % 24 == 0 %}Every {{ h // 24 }} days{% else %}Every {{ h }} hours{% endif %}
+{%- endmacro %}

@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from drydock import audit, feed, templating
+from drydock import audit, feed, scans, templating
 from drydock.archive.writer import AGE_DIR
 from drydock.db import get_db
 from drydock.jobs.targets import MAX_TARGETS
@@ -237,6 +237,20 @@ BINARIES = (
         "archive encryption",
         "https://github.com/FiloSottile/age/releases/tag/v{v}",
     ),
+    (
+        "Trivy",
+        Path(scans.TRIVY),
+        ["--version"],
+        "security scans",
+        "https://github.com/aquasecurity/trivy/releases/tag/v{v}",
+    ),
+    (
+        "Grype",
+        Path(scans.GRYPE),
+        ["version"],
+        "security scans",
+        "https://github.com/anchore/grype/releases/tag/v{v}",
+    ),
 )
 VERSION_RE = re.compile(r"v?(\d+\.\d+\.\d+)")
 # The browser side: versions the image build writes (tools/vendor.ts).
@@ -294,7 +308,7 @@ def binary_version(binary: Path, args: list[str]) -> str | None:
         )
     except OSError, subprocess.SubprocessError:
         return None
-    match = VERSION_RE.search(done.stdout.splitlines()[0] if done.stdout else "")
+    match = VERSION_RE.search(done.stdout or "")  # the first: grype names it on line 2
     return match.group(1) if match else None
 
 

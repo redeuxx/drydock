@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import alerts, submit %}
+{% from "_interval.html" import scan_interval %}
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1 class="mb-1 text-3xl font-bold">Settings</h1>
@@ -14,6 +15,11 @@
         {% for h in choices %}<option value="{{ h }}"{% if h == hours %} selected{% endif %}>{% if h == 0 %}Only when an update schedule runs{% elif h == 1 %}Every hour{% else %}Every {{ h }} hours{% endif %}</option>{% endfor %}
       </select>
       <p id="update-check-help" class="label max-w-prose whitespace-normal">How often drydock asks the registries whether each host's containers have a newer image. Docker Hub counts these lookups against the host's pull allowance; one lookup answers every container of the same image and tag. A change applies within 5 minutes. A host is also checked again whenever one of its update schedules runs, and operators can check a host at once from the containers, stacks and images pages.</p>
+      <label class="fieldset-legend mt-2" for="security-scan-hours">Scan images for vulnerabilities</label>
+      <select id="security-scan-hours" class="select" name="security_scan_hours" aria-describedby="security-scan-help">
+        {% for h in scan_choices %}<option value="{{ h }}"{% if h == scan_hours %} selected{% endif %}>{{ scan_interval(h) }}</option>{% endfor %}
+      </select>
+      <p id="security-scan-help" class="label max-w-prose whitespace-normal">How often drydock scans each image the hosts' containers use with Trivy and Grype (the <a class="link" href="/security">Security</a> page). Each scan first brings both vulnerability databases up to date, then exports every image that is due from its host to this server's disk and scans it there, one at a time: large images take a while and need room for twice their size in the data volume. A change applies within 5 minutes; operators can scan a host at once from the Security page.</p>
       <div class="mt-2">{{ submit("Save") }}</div>
     </form>
   </div>
