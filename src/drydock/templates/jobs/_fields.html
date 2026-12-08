@@ -6,7 +6,7 @@
     <input type="checkbox" class="checkbox" name="enabled" value="1"{% if form.enabled %} checked{% endif %}>
     Enabled
   </label>
-  <p class="label whitespace-normal">Runs on its schedule and with Run now. Untick to pause the job without deleting it; its archives stay.</p>
+  <p class="label block whitespace-normal">Runs on its schedule and with Run now. Untick to pause the job without deleting it; its archives stay.</p>
 </div>
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-name">Name</label>
@@ -25,7 +25,7 @@
 <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
 <fieldset id="{{ prefix }}-targets" class="fieldset">
   <legend class="fieldset-legend">What to back up</legend>
-  <p id="{{ prefix }}-target-hint" class="label whitespace-normal">Pick from the list for the chosen host, or type a container's name or ID, or a Compose project as docker compose ls shows it. Several are backed up one after another, each into an archive of its own: the next one starts only once the one before runs again.</p>
+  <p id="{{ prefix }}-target-hint" class="label block whitespace-normal">Pick from the list for the chosen host, or type a container's name or ID, or a Compose project as docker compose ls shows it. Several are backed up one after another, each into an archive of its own: the next one starts only once the one before runs again.</p>
   <div class="flex flex-wrap gap-2">
     <select id="{{ prefix }}-target-type" class="select w-48" name="target_type" aria-label="Kind of the first target">
       {% for value, label in target_labels.items() %}
@@ -46,7 +46,7 @@
     <input class="input min-w-0 flex-1 font-mono" name="extra_target" value="{{ name }}" list="target-choices" autocomplete="off" maxlength="128" aria-label="Container or Compose project {{ loop.index + 1 }}">
   </div>
   {% endfor %}
-  {% if form.extra %}<p class="label whitespace-normal">Empty a row and save to remove that target; its archives stay.</p>{% endif %}
+  {% if form.extra %}<p class="label block whitespace-normal">Empty a row and save to remove that target; its archives stay.</p>{% endif %}
   <div><button type="submit" name="add_target" value="1" formnovalidate class="btn btn-outline btn-sm">Add another container or stack</button></div>
   <div id="{{ prefix }}-target-list" aria-live="polite" hx-get="/jobs/target-options" hx-trigger="focusin once from:#{{ prefix }}-targets, change from:#{{ prefix }}-host" hx-include="#{{ prefix }}-host" hx-target="this" hx-select="#target-options" hx-swap="innerHTML ignoreTitle:true" hx-nonce="{{ csp_nonce }}"></div>
 </fieldset>
@@ -70,7 +70,7 @@
 <div class="fieldset">
   <span class="fieldset-legend">Skip mounts</span>
   <input type="hidden" name="skip_mounts_sent" value="1">
-  <p class="label whitespace-normal">Tick a volume or bind mount whose data can be rebuilt, such as a cache, to leave it out of every backup. The container still mounts it, and a restore creates it empty, with its recorded owner, if it is missing.</p>
+  <p class="label block whitespace-normal">Tick a volume or bind mount whose data can be rebuilt, such as a cache, to leave it out of every backup. The container still mounts it, and a restore creates it empty, with its recorded owner, if it is missing.</p>
   <div id="{{ prefix }}-mount-list" aria-live="polite" hx-get="/jobs/mount-options" hx-trigger="change from:#{{ prefix }}-targets" hx-include="#{{ prefix }}-host, #{{ prefix }}-targets, #{{ prefix }}-mount-list" hx-target="this" hx-select="#mount-options" hx-swap="innerHTML ignoreTitle:true" hx-nonce="{{ csp_nonce }}">
     {% for key in form.skip_mounts %}
     <label class="label gap-2 whitespace-normal">
@@ -88,13 +88,13 @@
     <option value="{{ value }}"{% if form.consistency_mode == value %} selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
-  <p id="{{ prefix }}-mode-hint" role="note" class="label whitespace-normal{% if form.consistency_mode == 'live' %} alert alert-warning alert-soft{% endif %}">{{ live_warning }}</p>
+  <p id="{{ prefix }}-mode-hint" role="note" class="label block whitespace-normal{% if form.consistency_mode == 'live' %} alert alert-warning alert-soft{% endif %}">{{ live_warning }}</p>
   <input type="hidden" name="copy_first_sent" value="1">
   <label class="label mt-2 gap-2 whitespace-normal">
     <input type="checkbox" class="checkbox checkbox-sm" name="copy_first" value="1"{% if form.copy_first %} checked{% endif %} aria-describedby="{{ prefix }}-copy-hint">
     Copy the data on the host first
   </label>
-  <p id="{{ prefix }}-copy-hint" class="label whitespace-normal">Stop and pause mode: the containers are down only while their data is copied on their own host, not while it travels to drydock, and the job's next target starts during the upload. Needs free space on the host where Docker keeps its volumes; the run fails before stopping anything if the copy would not fit. The copy keeps owners, modes and links, but not extended attributes.</p>
+  <p id="{{ prefix }}-copy-hint" class="label block whitespace-normal">Stop and pause mode: the containers are down only while their data is copied on their own host, not while it travels to drydock, and the job's next target starts during the upload. Needs free space on the host where Docker keeps its volumes; the run fails before stopping anything if the copy would not fit. The copy keeps owners, modes and links, but not extended attributes.</p>
 </div>
 {{ schedule_fields(form.schedules, prefix, sched, form.timezone, zones, default_tz, csp_nonce, "No schedule: the job runs only when started by hand, with Run now.") }}
 <div class="fieldset">
@@ -104,7 +104,7 @@
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-post-hooks">Run after</label>
   <textarea id="{{ prefix }}-post-hooks" class="textarea w-full font-mono" name="post_hooks" rows="3" autocomplete="off" aria-describedby="{{ prefix }}-hooks-hint">{{ form.post_hooks }}</textarea>
-  <p id="{{ prefix }}-hooks-hint" class="label whitespace-normal">Hook names, one per line, in the order they run. A hook runs only for the host and the container or Compose project a superadmin bound it to; for a container job its container must be written exactly as this job's target. Post-hooks run after the containers are running again, even when the backup or a pre-hook failed, so they must be safe to run when the pre-hooks did not all finish. Hook output is shown to every role that can see runs when the hook logs its output.</p>
+  <p id="{{ prefix }}-hooks-hint" class="label block whitespace-normal">Hook names, one per line, in the order they run. A hook runs only for the host and the container or Compose project a superadmin bound it to; for a container job its container must be written exactly as this job's target. Post-hooks run after the containers are running again, even when the backup or a pre-hook failed, so they must be safe to run when the pre-hooks did not all finish. Hook output is shown to every role that can see runs when the hook logs its output.</p>
   {% if available_hooks %}
   <p class="label">Hooks this job can run:</p>
   <ul class="text-sm">
@@ -121,7 +121,7 @@
     <option value="{{ value }}"{% if form.retention_mode == value %} selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
-  <p id="{{ prefix }}-retention-hint" class="label whitespace-normal">After each successful backup drydock deletes this job's older archives in its storage that the policy does not keep. Only the numbers for the chosen policy apply. The newest backup always stays, and archives of other jobs are never touched. Daily, weekly, monthly and yearly keep the newest backup of each of that many recent days, ISO weeks, months and years (in the job's time zone) that have one.</p>
+  <p id="{{ prefix }}-retention-hint" class="label block whitespace-normal">After each successful backup drydock deletes this job's older archives in its storage that the policy does not keep. Only the numbers for the chosen policy apply. The newest backup always stays, and archives of other jobs are never touched. Daily, weekly, monthly and yearly keep the newest backup of each of that many recent days, ISO weeks, months and years (in the job's time zone) that have one.</p>
   <div class="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
     {% for field, label in (("keep_last", "Newest backups"), ("max_age_days", "Days"), ("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly"), ("yearly", "Yearly")) %}
     <div>
@@ -147,19 +147,19 @@
       {% endfor %}
     </tbody>
   </table>
-  <p class="label whitespace-normal">Failure includes runs that were cancelled or interrupted by a restart of drydock.</p>
+  <p class="label block whitespace-normal">Failure includes runs that were cancelled or interrupted by a restart of drydock.</p>
   {% else %}
-  <p class="label whitespace-normal">No notification targets yet. A superadmin adds them under <a class="link" href="/notifications">Admin &gt; Notification targets</a>.</p>
+  <p class="label block whitespace-normal">No notification targets yet. A superadmin adds them under <a class="link" href="/notifications">Admin &gt; Notification targets</a>.</p>
   {% endif %}
 </fieldset>
 <label class="label mt-2 gap-2 whitespace-normal">
   <input type="checkbox" class="checkbox checkbox-sm" name="encrypted" value="1"{% if form.encrypted %} checked{% endif %} aria-describedby="{{ prefix }}-encrypted-hint">
   Encrypt archives
 </label>
-<p id="{{ prefix }}-encrypted-hint" class="label whitespace-normal">Archives hold the container's environment values and Compose .env files, which often contain passwords. Keep this on unless the storage itself is encrypted and private.</p>
+<p id="{{ prefix }}-encrypted-hint" class="label block whitespace-normal">Archives hold the container's environment values and Compose .env files, which often contain passwords. Keep this on unless the storage itself is encrypted and private.</p>
 <label class="label mt-2 gap-2 whitespace-normal">
   <input type="checkbox" class="checkbox checkbox-sm" name="images_reference_only_if_pullable" value="1"{% if form.images_reference_only_if_pullable %} checked{% endif %} aria-describedby="{{ prefix }}-images-hint">
   With scope "Everything", store images the registry still serves by reference only
 </label>
-<p id="{{ prefix }}-images-hint" class="label whitespace-normal">Saves space, but a restore then has to pull the image. Drydock asks the image's registry to confirm its exact digest at backup time; locally built images, private registries drydock cannot read, and any lookup error mean the image is saved in full. The run log says which images were saved.</p>
+<p id="{{ prefix }}-images-hint" class="label block whitespace-normal">Saves space, but a restore then has to pull the image. Drydock asks the image's registry to confirm its exact digest at backup time; locally built images, private registries drydock cannot read, and any lookup error mean the image is saved in full. The run log says which images were saved.</p>
 {%- endmacro %}

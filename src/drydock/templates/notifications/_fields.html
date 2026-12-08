@@ -4,7 +4,7 @@
 <div>
   <label class="label text-sm" for="{{ prefix }}-{{ name }}">{{ label }}</label>
   <input id="{{ prefix }}-{{ name }}" class="input w-full{% if mono %} font-mono{% endif %}" type="{{ type }}" name="{{ name }}" value="{{ value }}" maxlength="{{ maxlength }}" placeholder="{{ placeholder }}" autocomplete="{{ 'new-password' if type == 'password' else 'off' }}"{% if hint %} aria-describedby="{{ prefix }}-{{ name }}-hint"{% endif %}>
-  {% if hint %}<p id="{{ prefix }}-{{ name }}-hint" class="label whitespace-normal">{{ hint }}</p>{% endif %}
+  {% if hint %}<p id="{{ prefix }}-{{ name }}-hint" class="label block whitespace-normal">{{ hint }}</p>{% endif %}
 </div>
 {%- endmacro %}
 
@@ -20,7 +20,7 @@
     <option value="{{ value }}"{% if form.kind == value %} selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
-  <p id="{{ prefix }}-kind-hint" class="label whitespace-normal">Only the fields for the chosen kind apply.{% if editing %} The destination is stored encrypted and never shown again: leave its fields empty to keep it, or fill them in to replace it.{% endif %} Drydock sends from its own container, to any host it can reach, internal ones included.</p>
+  <p id="{{ prefix }}-kind-hint" class="label block whitespace-normal">Only the fields for the chosen kind apply.{% if editing %} The destination is stored encrypted and never shown again: leave its fields empty to keep it, or fill them in to replace it.{% endif %} Drydock sends from its own container, to any host it can reach, internal ones included.</p>
 </div>
 <fieldset class="fieldset">
   <legend class="fieldset-legend">Webhook</legend>
@@ -68,5 +68,5 @@
   <input type="checkbox" class="checkbox checkbox-sm" name="enabled" value="1"{% if form.enabled %} checked{% endif %}>
   Enabled
 </label>
-<p class="label whitespace-normal">Jobs send it their messages. Untick to silence it without removing it from its jobs.</p>
+<p class="label block whitespace-normal">Jobs send it their messages. Untick to silence it without removing it from its jobs.</p>
 {%- endmacro %}

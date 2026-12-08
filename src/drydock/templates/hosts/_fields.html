@@ -11,7 +11,7 @@
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-docker-url">Docker URL</label>
   <input id="{{ prefix }}-docker-url" class="input w-full font-mono" name="docker_url" value="{{ form.docker_url }}" autocomplete="off" required maxlength="255" aria-describedby="{{ prefix }}-docker-url-hint">
-  <p id="{{ prefix }}-docker-url-hint" class="label whitespace-normal">The socket proxy from compose.yaml is tcp://socket-proxy:2375. Drydock never mounts docker.sock itself.</p>
+  <p id="{{ prefix }}-docker-url-hint" class="label block whitespace-normal">The socket proxy from compose.yaml is tcp://socket-proxy:2375. Drydock never mounts docker.sock itself.</p>
 </div>
 {% else %}
 <div class="grid gap-x-4 sm:grid-cols-[1fr_8rem]">
@@ -24,23 +24,23 @@
     <input id="{{ prefix }}-port" class="input w-full" name="port" value="{{ form.port }}" inputmode="numeric" required maxlength="5">
   </div>
 </div>
-<p id="{{ prefix }}-address-hint" class="label whitespace-normal">Changing the address or port clears the trusted host key.</p>
+<p id="{{ prefix }}-address-hint" class="label block whitespace-normal">Changing the address or port clears the trusted host key.</p>
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-username">SSH user</label>
   <input id="{{ prefix }}-username" class="input w-full" name="username" value="{{ form.username }}" autocomplete="off" required maxlength="32" aria-describedby="{{ prefix }}-username-hint">
-  <p id="{{ prefix }}-username-hint" class="label whitespace-normal">Needs access to the Docker socket, which is root-equivalent on that host.</p>
+  <p id="{{ prefix }}-username-hint" class="label block whitespace-normal">Needs access to the Docker socket, which is root-equivalent on that host.</p>
 </div>
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-socket">Remote Docker socket</label>
   <input id="{{ prefix }}-socket" class="input w-full font-mono" name="remote_socket_path" value="{{ form.remote_socket_path }}" autocomplete="off" required maxlength="255" aria-describedby="{{ prefix }}-socket-hint">
-  <p id="{{ prefix }}-socket-hint" class="label whitespace-normal">For rootless Docker, for example /run/user/1000/docker.sock.</p>
+  <p id="{{ prefix }}-socket-hint" class="label block whitespace-normal">For rootless Docker, for example /run/user/1000/docker.sock.</p>
 </div>
 {% endif %}
 <label class="label mt-2 gap-2">
   <input type="checkbox" class="checkbox checkbox-sm" name="enabled" value="1"{% if form.enabled %} checked{% endif %}>
   Enabled
 </label>
-<p class="label whitespace-normal">Drydock connects to it, its jobs run and restores can go to it. Untick to pause it without losing its settings: drydock disconnects and its jobs fail until it is enabled again.</p>
+<p class="label block whitespace-normal">Drydock connects to it, its jobs run and restores can go to it. Untick to pause it without losing its settings: drydock disconnects and its jobs fail until it is enabled again.</p>
 {%- endmacro %}
 
 {% macro key_fields(prefix, key_source) -%}
@@ -58,11 +58,11 @@
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-private-key">Private key (only when pasting)</label>
   <textarea id="{{ prefix }}-private-key" class="textarea w-full font-mono text-xs" name="private_key" rows="4" autocomplete="off" spellcheck="false" aria-describedby="{{ prefix }}-private-key-hint"></textarea>
-  <p id="{{ prefix }}-private-key-hint" class="label whitespace-normal">Stored encrypted and never shown again. Only the public key is displayed.</p>
+  <p id="{{ prefix }}-private-key-hint" class="label block whitespace-normal">Stored encrypted and never shown again. Only the public key is displayed.</p>
 </div>
 <div class="fieldset">
   <label class="fieldset-legend" for="{{ prefix }}-passphrase">Key passphrase (if the pasted key has one)</label>
   <input id="{{ prefix }}-passphrase" class="input w-full" type="password" name="key_passphrase" autocomplete="new-password" maxlength="1024" aria-describedby="{{ prefix }}-passphrase-hint">
-  <p id="{{ prefix }}-passphrase-hint" class="label whitespace-normal">Used once to decrypt the key, then discarded.</p>
+  <p id="{{ prefix }}-passphrase-hint" class="label block whitespace-normal">Used once to decrypt the key, then discarded.</p>
 </div>
 {%- endmacro %}

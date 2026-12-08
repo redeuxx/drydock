@@ -6,7 +6,7 @@
   <input type="hidden" name="schedule" value="1">
   <input type="hidden" name="schedule_rows" value="1">
   <span class="fieldset-legend">Schedule</span>
-  <p class="label whitespace-normal">{% if rows|length > 1 %}Runs at every time any of these schedules names, once when two fall in the same minute.{% else %}Add several schedules to run at more than one time, such as 03:00 every day and 12:00 on working days.{% endif %}</p>
+  <p class="label block whitespace-normal">{% if rows|length > 1 %}Runs at every time any of these schedules names, once when two fall in the same minute.{% else %}Add several schedules to run at more than one time, such as 03:00 every day and 12:00 on working days.{% endif %}</p>
   {% for row in rows %}
   {% set n = loop.index %}
   {% set key = loop.index0 %}
@@ -42,7 +42,7 @@
     </div>
     <div class="flex-col gap-1" data-show="cron">
       <input class="input w-full font-mono" name="sched_cron" value="{{ row.cron }}" autocomplete="off" maxlength="100" placeholder="0 3 * * 0" aria-label="Cron expression of schedule {{ n }}" aria-describedby="{{ prefix }}-cron-hint-{{ key }}">
-      <p id="{{ prefix }}-cron-hint-{{ key }}" class="label whitespace-normal">Five fields: minute, hour, day of month, month, day of week. 0 3 * * 0 runs on Sundays at 03:00. Day of week 0 and 7 are Sunday (sun to sat also work); restrict the day of the month or the day of the week, not both.</p>
+      <p id="{{ prefix }}-cron-hint-{{ key }}" class="label block whitespace-normal">Five fields: minute, hour, day of month, month, day of week. 0 3 * * 0 runs on Sundays at 03:00. Day of week 0 and 7 are Sunday (sun to sat also work); restrict the day of the month or the day of the week, not both.</p>
     </div>
   </fieldset>
   {% else %}

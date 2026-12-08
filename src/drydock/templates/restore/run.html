@@ -92,11 +92,11 @@
         {% if stack %}
         <label class="fieldset-legend" for="plan-new-name">New project name (new-name mode)</label>
         <input id="plan-new-name" class="input w-full font-mono" name="new_name" value="{{ form.new_name }}" autocomplete="off" maxlength="63" aria-describedby="plan-new-name-hint">
-        <p id="plan-new-name-hint" class="label whitespace-normal">1 to 63 lowercase letters, digits, '_' or '-'. Containers become &lt;name&gt;-&lt;service&gt;-&lt;number&gt;; volumes and networks &lt;name&gt;_&lt;volume&gt;.</p>
+        <p id="plan-new-name-hint" class="label block whitespace-normal">1 to 63 lowercase letters, digits, '_' or '-'. Containers become &lt;name&gt;-&lt;service&gt;-&lt;number&gt;; volumes and networks &lt;name&gt;_&lt;volume&gt;.</p>
         {% else %}
         <label class="fieldset-legend" for="plan-new-name">New name (new-name mode)</label>
         <input id="plan-new-name" class="input w-full font-mono" name="new_name" value="{{ form.new_name }}" autocomplete="off" maxlength="63" aria-describedby="plan-new-name-hint">
-        <p id="plan-new-name-hint" class="label whitespace-normal">The restored container's name. Its volumes and networks are named after it. Published ports, IP and MAC addresses and explicit subnets are dropped, so the copy cannot clash with the original.</p>
+        <p id="plan-new-name-hint" class="label block whitespace-normal">The restored container's name. Its volumes and networks are named after it. Published ports, IP and MAC addresses and explicit subnets are dropped, so the copy cannot clash with the original.</p>
         {% endif %}
       </div>
       {% endif %}
@@ -104,14 +104,14 @@
       <div class="fieldset">
         <label class="fieldset-legend" for="plan-compose-dir">Write the compose files to (new-name and overwrite modes)</label>
         <input id="plan-compose-dir" class="input w-full font-mono" name="compose_dir" value="{{ form.compose_dir }}" autocomplete="off" maxlength="4096" aria-describedby="plan-compose-dir-hint">
-        <p id="plan-compose-dir-hint" class="label whitespace-normal">A new directory on the target host. Drydock creates it (owner root, mode 0700) and never writes into an existing one. Containers that mount a directory above it can read the .env files. Leave empty to skip.</p>
+        <p id="plan-compose-dir-hint" class="label block whitespace-normal">A new directory on the target host. Drydock creates it (owner root, mode 0700) and never writes into an existing one. Containers that mount a directory above it can read the .env files. Leave empty to skip.</p>
       </div>
       {% endif %}
       {% if "new-name" in modes or "overwrite" in modes %}
       {% if manifest.binds %}
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Bind mounts (new-name and overwrite modes)</legend>
-        <p class="label whitespace-normal">Data is written only into a host directory that already exists. Writing to another path or another host than the archive's is a flagged field.</p>
+        <p class="label block whitespace-normal">Data is written only into a host directory that already exists. Writing to another path or another host than the archive's is a flagged field.</p>
         {% for bind in manifest.binds %}
         <div class="rounded-box border border-base-300 p-3">
           <p class="font-mono text-sm break-all">{{ bind.source }}</p>
@@ -131,7 +131,7 @@
       {% if "data-only" in modes %}
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Target volumes (data-only mode)</legend>
-        <p class="label whitespace-normal">Data goes only into volumes that already exist on the target host, never into host paths, and nothing is wiped. Name a volume for each item, or a container whose volumes to use by mount destination.</p>
+        <p class="label block whitespace-normal">Data goes only into volumes that already exist on the target host, never into host paths, and nothing is wiped. Name a volume for each item, or a container whose volumes to use by mount destination.</p>
         <label class="fieldset-legend" for="plan-data-container">Container</label>
         <input id="plan-data-container" class="input w-full font-mono" name="data_container" value="{{ form.data_container }}" autocomplete="off" maxlength="255">
         {% for volume in manifest.volumes %}
@@ -211,7 +211,7 @@
       {% if flags %}
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Flagged fields: acknowledge each one</legend>
-        <p class="label whitespace-normal">Each of these can give the restored container or its data control over the host.</p>
+        <p class="label block whitespace-normal">Each of these can give the restored container or its data control over the host.</p>
         {% for flag in flags %}
         <label class="label gap-2 whitespace-normal">
           <input type="checkbox" class="checkbox checkbox-sm" name="ack" value="{{ flag.get('key') }}">

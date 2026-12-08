@@ -91,14 +91,14 @@
         <div class="fieldset">
           <label class="fieldset-legend" for="trust-fingerprint">Fingerprint to trust</label>
           <input id="trust-fingerprint" class="input w-full font-mono text-sm" name="fingerprint" value="{{ scan.fingerprint }}" autocomplete="off" required maxlength="80" aria-describedby="trust-fingerprint-hint">
-          <p id="trust-fingerprint-hint" class="label whitespace-normal">Compare it with the output of <code>ssh-keygen -lf /etc/ssh/ssh_host_{{ scan.algorithm.removeprefix("ssh-").split("-")[0] }}_key.pub</code> on the host. Drydock scans again and trusts the key only if it still matches.</p>
+          <p id="trust-fingerprint-hint" class="label block whitespace-normal">Compare it with the output of <code>ssh-keygen -lf /etc/ssh/ssh_host_{{ scan.algorithm.removeprefix("ssh-").split("-")[0] }}_key.pub</code> on the host. Drydock scans again and trusts the key only if it still matches.</p>
         </div>
         {% endif %}
         {% if host.ssh_public_key %}
         <div class="fieldset">
           <label class="fieldset-legend" for="trust-password">Password for {{ host.username }}{% if not scan.trusted %} (optional){% endif %}</label>
           <input id="trust-password" type="password" class="input w-full" name="password" autocomplete="off" maxlength="1024" {% if scan.trusted %}required {% endif %}aria-describedby="trust-password-hint">
-          <p id="trust-password-hint" class="label whitespace-normal">Drydock logs in with it once, after checking the host key, and adds its own key to <code>~/.ssh/authorized_keys</code>. It is never stored.{% if not scan.trusted %} Leave it empty if you added the key yourself.{% endif %}</p>
+          <p id="trust-password-hint" class="label block whitespace-normal">Drydock logs in with it once, after checking the host key, and adds its own key to <code>~/.ssh/authorized_keys</code>. It is never stored.{% if not scan.trusted %} Leave it empty if you added the key yourself.{% endif %}</p>
         </div>
         {% endif %}
         {% if scan.trusted %}
