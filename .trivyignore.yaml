@@ -59,11 +59,11 @@ vulnerabilities:
   # module has no session API. Short date: drop both, and CVE-2026-119373, when trixie ships
   # a fixed libsqlite3-0.
   - id: CVE-2026-119374
-    statement: sqlite FTS5 secure-delete on a corrupted index; drydock has no FTS5 tables and opens only its own database
-    expired_at: 2026-12-07
+    statement: sqlite FTS5 secure-delete on a corrupted index; drydock has no FTS5 tables and opens only its own database (re-checked 2026-12-07)
+    expired_at: 2027-01-06
   - id: CVE-2026-119379
-    statement: sqlite session changeset apply; Python's sqlite3 module exposes no session API
-    expired_at: 2026-12-07
+    statement: sqlite session changeset apply; Python's sqlite3 module exposes no session API (re-checked 2026-12-07)
+    expired_at: 2027-01-06
 
   # GO STANDARD LIBRARY IN UPSTREAM RELEASE BINARIES, NO FIXED RELEASE YET
 

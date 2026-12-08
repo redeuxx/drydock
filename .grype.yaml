@@ -56,7 +56,7 @@ ignore:
   # Drydock opens only /data/drydock.db, which it creates (0600, uid 10001) and nothing else
   # writes, never deserializes a database from bytes, has no FTS5 tables, runs no MATCH, and
   # Python's sqlite3 module has no session API.
-  # expires 2027-01-31 (CVE-2026-119373), 2026-12-07 (CVE-2026-119374, CVE-2026-119379)
+  # expires 2027-01-31 (CVE-2026-119373), 2027-01-06 (CVE-2026-119374, CVE-2026-119379)
   - vulnerability: CVE-2026-119373
     fix-state: wont-fix
     package: {name: libsqlite3-0, type: deb}
@@ -64,11 +64,11 @@ ignore:
   - vulnerability: CVE-2026-119374
     fix-state: wont-fix
     package: {name: libsqlite3-0, type: deb}
-    reason: sqlite FTS5 secure-delete on a corrupted index; drydock has no FTS5 tables and opens only its own database
+    reason: sqlite FTS5 secure-delete on a corrupted index; drydock has no FTS5 tables and opens only its own database (re-checked 2026-12-07)
   - vulnerability: CVE-2026-119379
     fix-state: wont-fix
     package: {name: libsqlite3-0, type: deb}
-    reason: sqlite session changeset apply; Python's sqlite3 module exposes no session API
+    reason: sqlite session changeset apply; Python's sqlite3 module exposes no session API (re-checked 2026-12-07)
 
   # DEBIAN 13 BASE PACKAGES, GRYPE ONLY (Trivy rates these MEDIUM from vendor scores; Grype
   # uses NVD's HIGH)

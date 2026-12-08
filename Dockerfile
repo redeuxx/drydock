@@ -86,11 +86,21 @@ RUN set -eu; \
 FROM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS runtime
 # Debian fixes the pinned base image does not carry yet, each named: apt and libapt-pkg
 # for CVE-2026-109518 (fixed in 3.0.4), zlib1g for CVE-2026-85091 and CVE-2026-76844
-# (fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1). Drop each once the base image has it.
+# (fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1), OpenSSL for CVE-2026-107494 and
+# CVE-2026-124709 (fixed in 3.5.10-1~deb13u1), libzstd1 for CVE-2026-124851 (fixed in
+# 1.5.7+dfsg-1+deb13u1), glibc for CVE-2026-19499 and CVE-2026-5435 (fixed in
+# 2.41-12+deb13u5). Drop each once the base image has it.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 zlib1g \
+      libssl3t64 openssl openssl-provider-legacy libzstd1 libc6 libc-bin \
  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' apt)" ge 3.0.4 \
  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' zlib1g)" ge 1:1.3.dfsg+really1.3.1-1+deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libssl3t64)" ge 3.5.10-1~deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' openssl)" ge 3.5.10-1~deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' openssl-provider-legacy)" ge 3.5.10-1~deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libzstd1)" ge 1.5.7+dfsg-1+deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libc6)" ge 2.41-12+deb13u5 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libc-bin)" ge 2.41-12+deb13u5 \
  && rm -rf /var/lib/apt/lists/*
 # pip is never used at runtime, and its vendored packages only add scan findings.
 RUN rm -r /usr/local/lib/python3.*/site-packages/pip /usr/local/lib/python3.*/site-packages/pip-*.dist-info \
