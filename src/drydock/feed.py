@@ -197,7 +197,9 @@ def state_item(event: AuditEvent, since: datetime) -> Item:
     details = details if isinstance(details, dict) else {}
     _, _, ident = (event.target or "").partition(":")
     link = f"/containers?host={ident}" if ident.isdigit() else "/"
-    if ident.isdigit() and details.get("container"):
+    if ident.isdigit() and event.action == "alert.vulnerable":
+        link = f"/security?host={ident}"
+    elif ident.isdigit() and details.get("container"):
         link += "&q=" + quote(str(details["container"]))
     return Item(
         event.ts,

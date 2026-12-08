@@ -26,6 +26,7 @@ import contextlib
 import errno
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -37,18 +38,22 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import anyio
 import anyio.to_thread
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from drydock import audit
 from drydock.hosts import client
 from drydock.hosts.helper import is_helper
 from drydock.hosts.inventory import PROJECT_LABEL
 from drydock.hosts.manager import HostManager, HostUnavailable
 from drydock.models import Host, ImageScan, Installation, utcnow
+
+if TYPE_CHECKING:
+    from drydock.notify import Notifier
 
 log = logging.getLogger("drydock.scans")
 
@@ -67,6 +72,11 @@ CHUNK = 1 << 20
 MAX_REPORT = 64 << 20  # bytes of one scanner's JSON report read (real ones are a few MB)
 EXPORT_SLACK = 256 << 20  # an export may exceed the size Docker gave by this much
 RETRY_AFTER = timedelta(hours=1)  # a failed scan is tried again after this, not a whole interval
+CLOSE_WAIT = 5.0  # seconds a pass under way gets to stop when drydock does
+MANUAL_EVERY = 15 * 60  # seconds: the least time between two asked scans of a host or image
+SCANNERS = frozenset({"trivy", "grype"})
+ALERT_SEVERITIES = ("critical", "high")  # new findings of these are told
+ALERT_IMAGES = 10  # images an alert names; the rest are counted
 GO_MEMORY = "1536MiB"  # GOMEMLIMIT: the scanners collect garbage harder near it
 IMAGE_ID_RE = re.compile(r"sha256:[0-9a-f]{64}")
 PROXY_VARIABLES = {"http_proxy", "https_proxy", "no_proxy", "all_proxy"}
@@ -351,11 +361,13 @@ def database_dates(tools: Tools, stop: threading.Event) -> dict[str, datetime | 
 
 def scan_file(
     tools: Tools, path: Path, tmp: Path, stop: threading.Event
-) -> tuple[list[dict[str, Any]], str | None]:
-    """Blocking. (merged findings, an error safe to show or None) for an exported image;
-    tmp is the scan's own directory for the scanners' temporary files and reports."""
+) -> tuple[list[dict[str, Any]], str | None, frozenset[str]]:
+    """Blocking. (merged findings, an error safe to show or None, the scanners that failed)
+    for an exported image; tmp is the scan's own directory for the scanners' temporary
+    files and reports."""
     found: list[list[dict[str, Any]]] = []
     errors = []
+    failed = set()
     for name, args, parse in (
         (
             "Trivy",
@@ -383,23 +395,28 @@ def scan_file(
             code, _, err = run_tool(args, tools.env(tmp), SCAN_TIMEOUT, stop, out=report)
         except ScanError as exc:
             errors.append(str(exc))
+            failed.add(name.lower())
             continue
         except OSError as exc:
             log.warning("%s could not start: %s", name, exc)
             errors.append(f"{name} is not installed.")
+            failed.add(name.lower())
             continue
         if code != 0:
             log.warning("%s failed on %s (%d): %s", name, path.name, code, err[-2000:])
             errors.append(f"{name} failed (exit {code}).")
+            failed.add(name.lower())
             continue
         if report.stat().st_size > MAX_REPORT:
             errors.append(f"{name}'s report was too large to read.")
+            failed.add(name.lower())
             continue
         try:
             found.append(parse(json.loads(report.read_bytes())))
         except ValueError:
             errors.append(f"{name}'s report was not understood.")
-    return merge(*found), " ".join(errors) or None
+            failed.add(name.lower())
+    return merge(*found), " ".join(errors) or None, frozenset(failed)
 
 
 def export(api: Any, image_id: str, size: int, tmp: Path, stop: threading.Event) -> Path:
@@ -469,15 +486,23 @@ class Scanner:
         sessions: sessionmaker[Session],
         hosts: HostManager,
         tools: Tools,
+        notifier: Notifier | None = None,
     ) -> None:
         self._sessions = sessions
         self._hosts = hosts
         self._tools = tools
+        self._notifier = notifier
         self._stop = threading.Event()
         self._wake = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._limiter = anyio.CapacityLimiter(1)  # its own thread, not the routes'
-        self._asked: set[int] = set()  # hosts the page asked to scan now
+        # What the page asked to scan now: (host, None) for all its images, (host, scan id)
+        # for one; and when each was last asked, monotonic, for MANUAL_EVERY.
+        self._asked: set[tuple[int, int | None]] = set()
+        self._asked_at: dict[tuple[int, int | None], float] = {}
+        self._asking = threading.Lock()  # the routes ask from their thread pool
+        self._idle = threading.Event()  # no pass thread is running
+        self._idle.set()
         self._task: asyncio.Task[None] | None = None
         self.progress: Progress | None = None
         self.running = False  # a pass is under way
@@ -493,23 +518,37 @@ class Scanner:
         self._task = asyncio.create_task(self._run(), name="security-scanner")
 
     async def close(self) -> None:
+        """Stops the scanner, and gives a pass under way CLOSE_WAIT to stop (the scanners
+        are checked every second) and tell what it found while the notifier still takes
+        it."""
         self._stop.set()
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
+        await anyio.to_thread.run_sync(self._idle.wait, CLOSE_WAIT)
 
-    def scan_now(self, host_id: int) -> bool:
-        """Asks for a pass of the host with every image due; safe from any thread. False:
-        it is asked already."""
-        if host_id in self._asked:
-            return False
-        self._asked.add(host_id)
+    def scan_now(self, host_id: int, scan_id: int | None = None) -> int:
+        """Asks for a pass that scans every image of the host, or the one image scan_id
+        names, however recently it was scanned; safe from any thread. 0: asked; -1: asked
+        already; else the seconds until it may be asked again (MANUAL_EVERY)."""
+        key = (host_id, scan_id)
+        with self._asking:
+            if key in self._asked or (host_id, None) in self._asked:
+                return -1
+            now = time.monotonic()
+            last = self._asked_at.get(key)
+            if last is not None and now - last < MANUAL_EVERY:
+                return math.ceil(last + MANUAL_EVERY - now)
+            for old in [k for k, at in self._asked_at.items() if now - at >= MANUAL_EVERY]:
+                del self._asked_at[old]
+            self._asked_at[key] = now
+            self._asked.add(key)
         if self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._wake.set)
-        return True
+        return 0
 
-    def asked(self, host_id: int) -> bool:
-        return host_id in self._asked
+    def asked(self, host_id: int, scan_id: int | None = None) -> bool:
+        return (host_id, scan_id) in self._asked
 
     async def _run(self) -> None:
         with contextlib.suppress(TimeoutError):
@@ -519,7 +558,7 @@ class Scanner:
             asked = set(self._asked)
             try:
                 await anyio.to_thread.run_sync(
-                    self._pass, asked, limiter=self._limiter, abandon_on_cancel=True
+                    self._idle_after, asked, limiter=self._limiter, abandon_on_cancel=True
                 )
             except Exception:
                 log.exception("The security scan failed")
@@ -532,7 +571,14 @@ class Scanner:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), LOOP_EVERY)
 
-    def _pass(self, asked: set[int]) -> None:
+    def _idle_after(self, asked: set[tuple[int, int | None]]) -> None:
+        self._idle.clear()
+        try:
+            self._pass(asked)
+        finally:
+            self._idle.set()
+
+    def _pass(self, asked: set[tuple[int, int | None]]) -> None:
         """Blocking. Reads which images each host uses, then scans the due ones."""
         with self._sessions() as db:
             hours = db.scalar(select(Installation.security_scan_hours)) or 0
@@ -540,7 +586,8 @@ class Scanner:
             for h in hosts:
                 db.expunge(h)
         every = timedelta(hours=hours) if hours else None
-        hosts = [h for h in hosts if h.id in asked or every is not None]
+        asked_hosts = {host_id for host_id, _ in asked}
+        hosts = [h for h in hosts if h.id in asked_hosts or every is not None]
         if not hosts:
             return
         self.running = True
@@ -561,7 +608,8 @@ class Scanner:
                 continue
             for row in rows:
                 if (
-                    host.id in asked
+                    (host.id, None) in asked
+                    or (host.id, row.id) in asked
                     or row.scanned_at is None
                     or (every is not None and began - row.scanned_at >= every)
                     or (row.error is not None and began - row.scanned_at >= RETRY_AFTER)
@@ -579,34 +627,125 @@ class Scanner:
             for _, row in due:
                 self._store(row.id, [], "No vulnerability database could be downloaded yet.")
             return
-        for index, (host, row) in enumerate(due, 1):
-            if self._stop.is_set():
-                raise Stopped
-            with self._sessions() as db:
-                if not db.scalar(select(Host.enabled).where(Host.id == host.id)):
-                    continue  # disabled or deleted during the pass: no connecting to it
-            self.progress = Progress(host.name, row.image, index, len(due))
-            findings, error = self._scan(urls[host.id], row, began)
-            self._store(row.id, findings, error)
+        found: dict[int, tuple[Host, list[tuple[str, dict[str, int]]]]] = {}
+        try:
+            for index, (host, row) in enumerate(due, 1):
+                if self._stop.is_set():
+                    raise Stopped
+                with self._sessions() as db:
+                    if not db.scalar(select(Host.enabled).where(Host.id == host.id)):
+                        continue  # disabled or deleted during the pass: no connecting to it
+                self.progress = Progress(host.name, row.image, index, len(due))
+                findings, error, failed = self._scan(urls[host.id], row, began)
+                if new := self._store(row.id, findings, error, failed):
+                    image = row.image or row.image_id[7:19]
+                    found.setdefault(host.id, (host, []))[1].append((image, new))
+        finally:  # what was found before a stop is still told: close() waits for it, and
+            # main.py closes the scanner before the notifier
+            for host, images in found.values():
+                try:
+                    self._tell(host, images)
+                except Exception:
+                    log.exception("Host %s: telling about new vulnerabilities failed", host.id)
 
-    def _store(self, row_id: int, findings: list[dict[str, Any]], error: str | None) -> None:
+    def _tell(self, host: Host, images: list[tuple[str, dict[str, int]]]) -> None:
+        """Blocking. New critical and high findings in a host's images: an audit event (the
+        bell shows it to admins) and the notification target the settings name, if any."""
+
+        def told(numbers: dict[str, int]) -> str:
+            return ", ".join(f"{numbers[s]} {s}" for s in ALERT_SEVERITIES if numbers.get(s))
+
+        total = {s: sum(n.get(s, 0) for _, n in images) for s in ALERT_SEVERITIES}
+        found = "vulnerability" if sum(total.values()) == 1 else "vulnerabilities"
+        plural = "" if len(images) == 1 else "s"
+        text = f"{host.name}: new {told(total)} {found} in {len(images)} image{plural}."
+        lines = [f"{image[:100]}: {told(n)}" for image, n in images[:ALERT_IMAGES]]
+        if len(images) > ALERT_IMAGES:
+            lines.append(f"and {len(images) - ALERT_IMAGES} more")
+        with self._sessions() as db, db.begin():
+            audit.record(
+                db,
+                actor=None,
+                action="alert.vulnerable",
+                target=f"host:{host.id}",
+                outcome="failure",
+                details={"host": host.name, "text": text, "images": len(images)},
+            )
+            target_id = db.scalar(select(Installation.security_target_id))
+        if target_id is not None and self._notifier is not None:
+            body = "\n".join([text, *lines])
+            self._notifier.alert(
+                target_id, f"drydock: {text}", body, True, path=f"/security?host={host.id}"
+            )
+
+    def _store(
+        self,
+        row_id: int,
+        findings: list[dict[str, Any]],
+        error: str | None,
+        failed: frozenset[str] = SCANNERS,
+    ) -> dict[str, int]:
+        """Stores a scan's outcome; how many of its findings of each ALERT_SEVERITIES the
+        image's stored findings did not have at that severity (all of them on its first
+        scan). When scanners failed, the stored findings they had found are merged
+        with what the others found, so what is stored never shrinks nor softens by a failure
+        and nothing is told twice when the scanner works again."""
+        new: dict[str, int] = {}
         with self._sessions() as db, db.begin():
             current = db.get(ImageScan, row_id)
             if current is None:  # gone with its host meanwhile
-                return
-            if findings or error is None:  # a failed scan keeps the last findings in view
-                current.findings = json.dumps(findings)
-                current.summary = json.dumps(summary(findings))
+                return new
+            stored = [f for f in loads(current.findings) if isinstance(f, dict)]
+            before = {(f.get("id"), f.get("package")): f.get("severity") for f in stored}
+            for f in findings:
+                level = f.get("severity")
+                if level in ALERT_SEVERITIES and (
+                    before.get((f.get("id"), f.get("package"))) not in ALERT_SEVERITIES
+                ):
+                    new[level] = new.get(level, 0) + 1
+            if error is not None:  # merge keeps the worse severity of the two copies
+                findings = merge(
+                    findings,
+                    [
+                        f
+                        for f in stored
+                        if isinstance(f.get("scanners"), list)
+                        and set(f["scanners"]) & failed
+                        and all(isinstance(f.get(k), str) for k in ("id", "package", "installed"))
+                        and "fixed" in f
+                        and "title" in f
+                        and f.get("severity") in SEVERITIES
+                    ],
+                )
+            current.findings = json.dumps(findings)
+            current.summary = json.dumps(summary(findings))
             current.error = error
             current.scanned_at = utcnow()
+        return new
 
     def _record(self, host_id: int, images: dict[str, dict[str, Any]]) -> list[ImageScan]:
-        """Stores which images the host's containers use; its rows, detached."""
+        """Stores which images the host's containers use; its rows, detached. A new image
+        ID of a reference scanned before (an updated image) starts from that scan's
+        findings, unshown until it is scanned itself, so only what the update brought in
+        is told as new."""
         with self._sessions() as db, db.begin():
             rows = {
                 r.image_id: r
                 for r in db.scalars(select(ImageScan).where(ImageScan.host_id == host_id))
             }
+            # Only the predecessors' findings are read: each can be large.
+            names = {e["image"][:500] for i, e in images.items() if i not in rows}
+            last = dict(
+                db.execute(
+                    select(ImageScan.image, ImageScan.findings).where(
+                        ImageScan.host_id == host_id,
+                        ImageScan.scanned_at.is_not(None),
+                        ImageScan.image.in_(names),
+                    )
+                ).all()
+                if names
+                else []
+            )
             db.execute(
                 delete(ImageScan).where(
                     ImageScan.host_id == host_id, ImageScan.image_id.not_in(list(images))
@@ -617,6 +756,7 @@ class Scanner:
                 row = rows.get(image_id)
                 if row is None:
                     row = ImageScan(host_id=host_id, image_id=image_id)
+                    row.findings = last.get(entry["image"][:500], "[]")
                     db.add(row)
                 row.image = entry["image"][:500]
                 row.containers = json.dumps(entry["containers"])
@@ -628,10 +768,11 @@ class Scanner:
 
     def _scan(
         self, url: str, row: ImageScan, began: datetime
-    ) -> tuple[list[dict[str, Any]], str | None]:
-        """Blocking. The image's findings: copied when another host's copy of it was
-        scanned in this pass, else exported and scanned. Only this pass's, so every copy of
-        an image is due at the same time and one of them is always scanned anew."""
+    ) -> tuple[list[dict[str, Any]], str | None, frozenset[str]]:
+        """Blocking. The image's findings, error and failed scanners: copied when another
+        host's copy of it was scanned in this pass, else exported and scanned. Only this
+        pass's, so every copy of an image is due at the same time and one of them is always
+        scanned anew."""
         with self._sessions() as db:
             twin = db.scalar(
                 select(ImageScan.findings)
@@ -644,7 +785,7 @@ class Scanner:
                 .limit(1)
             )
             if twin is not None:
-                return loads(twin), None
+                return loads(twin), None, frozenset()
         self._tools.work.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix="scan-", dir=self._tools.work))
         try:
@@ -656,11 +797,11 @@ class Scanner:
         except Stopped, KeyboardInterrupt:
             raise
         except ScanError as exc:
-            return [], str(exc)
+            return [], str(exc), SCANNERS
         except Exception as exc:
             if self._stop.is_set():  # the connection closed under a shutdown: not a failure
                 raise Stopped from exc
             log.warning("Exporting %s for scanning failed: %s", row.image_id[:19], exc)
-            return [], "The image could not be read from its host."
+            return [], "The image could not be read from its host.", SCANNERS
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

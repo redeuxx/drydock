@@ -5,8 +5,8 @@
 {% block title %}Security{% endblock %}
 {% block content %}
 <h1 class="mb-1 text-3xl font-bold">Security</h1>
-<p class="mb-4 text-sm opacity-70">Known vulnerabilities in the images your containers and stacks use, found by both Trivy and Grype. Drydock brings both vulnerability databases up to date before each scan, then exports each image from its host and scans it; nothing runs on the hosts. {% if hours %}Every image is scanned again: {{ scan_interval(hours)|lower }}{% else %}Images are scanned only when asked{% endif %}{% if auth.user.role >= Role.admin %} (<a class="link" href="/settings">settings</a>){% endif %}.</p>
 {% set operator = auth.user.role >= Role.operator %}
+<p class="mb-4 text-sm opacity-70">Known vulnerabilities in the images your containers and stacks use, found by both Trivy and Grype. Drydock brings both vulnerability databases up to date before each scan, then exports each image from its host and scans it; nothing runs on the hosts. {% if hours %}Every image is scanned again: {{ scan_interval(hours)|lower }}{% else %}Images are scanned only when asked{% endif %}{% if auth.user.role >= Role.admin %} (<a class="link" href="/settings">settings</a>){% endif %}.{% if operator %} Scan now (a host, or all of them) and each image's Scan start a scan at once, databases included; each host or image can be asked for at most every {{ manual_minutes }} minutes.{% endif %}</p>
 {# Image names and container names come from the hosts, findings from the scanners:
    autoescaped only. #}
 {% if not hosts %}
@@ -44,7 +44,7 @@
 </div>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
   <table class="table table-zebra table-sm">
-    <thead><tr><th scope="col">Image</th>{% if not chosen %}<th scope="col">Host</th>{% endif %}<th scope="col">Used by</th>{% for s in severities %}<th scope="col" class="text-center{% if s in ('low', 'unknown') %} max-md:hidden{% endif %}">{{ s|capitalize }}</th>{% endfor %}<th scope="col" class="max-sm:hidden">Fixable</th><th scope="col" class="max-sm:hidden">Scanned</th></tr></thead>
+    <thead><tr><th scope="col">Image</th>{% if not chosen %}<th scope="col">Host</th>{% endif %}<th scope="col">Used by</th>{% for s in severities %}<th scope="col" class="text-center{% if s in ('low', 'unknown') %} max-md:hidden{% endif %}">{{ s|capitalize }}</th>{% endfor %}<th scope="col" class="max-sm:hidden">Fixable</th><th scope="col" class="max-sm:hidden">Scanned</th>{% if operator %}<th scope="col"><span class="sr-only">Scan</span></th>{% endif %}</tr></thead>
     <tbody>
       {% for r in rows %}
       <tr>
@@ -56,9 +56,20 @@
         {% for s in severities %}<td class="text-center{% if s in ('low', 'unknown') %} max-md:hidden{% endif %}">{% if counted %}{{ severity_count(s, r.counts[s]) }}{% endif %}</td>{% endfor %}
         <td class="max-sm:hidden">{% if counted %}{{ r.fixable }}{% endif %}</td>
         <td class="max-sm:hidden">{% if r.scan.scanned_at %}{{ r.scan.scanned_at|ago }}{% else %}<span class="opacity-50">not yet</span>{% endif %}</td>
+        {% if operator %}
+        <td>
+          <form method="post" action="/security/scan" hx-post="/security/scan" hx-nonce="{{ csp_nonce }}">
+            <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
+            <input type="hidden" name="host" value="{{ host_value or 'all' }}">
+            <input type="hidden" name="scan_id" value="{{ r.scan.id }}">
+            <input type="hidden" name="page" value="{{ page }}">
+            <button type="submit" class="btn btn-xs" aria-label="Scan {{ r.scan.image or r.scan.image_id[7:19] }} now"{% if scanner.asked(r.host.id, r.scan.id) or scanner.asked(r.host.id) %} disabled{% endif %}><span class="spinner" aria-hidden="true"></span>Scan</button>
+          </form>
+        </td>
+        {% endif %}
       </tr>
       {% else %}
-      <tr><td colspan="{{ 9 + (0 if chosen else 1) }}">No images scanned {{ "on this host" if chosen else "yet" }}.{% if operator %} Scan now reads which images the containers use and scans them.{% endif %}</td></tr>
+      <tr><td colspan="{{ 9 + (0 if chosen else 1) + (1 if operator else 0) }}">No images scanned {{ "on this host" if chosen else "yet" }}.{% if operator %} Scan now reads which images the containers use and scans them.{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

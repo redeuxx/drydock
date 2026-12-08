@@ -338,12 +338,14 @@ class Notifier:
         except Exception:
             log.exception("Run %d: notifications failed", run_id)
 
-    def alert(self, target_id: int, title: str, body: str, failure: bool) -> None:
-        """Tells one notification target about a host alert (hosts/alerts.py), if it is
-        enabled. Thread-safe."""
-        self._submit(self._send_alert, target_id, title, body, failure)
+    def alert(self, target_id: int, title: str, body: str, failure: bool, path: str = "/") -> None:
+        """Tells one notification target about an alert (hosts/alerts.py, scans.py), if it
+        is enabled, with a link to drydock's page at path. Thread-safe."""
+        self._submit(self._send_alert, target_id, title, body, failure, path)
 
-    def _send_alert(self, target_id: int, title: str, body: str, failure: bool) -> None:
+    def _send_alert(
+        self, target_id: int, title: str, body: str, failure: bool, path: str = "/"
+    ) -> None:
         try:
             with self._sessions() as db:
                 target = db.get(NotificationTarget, target_id)
@@ -357,7 +359,9 @@ class Notifier:
         except Exception:
             log.exception("Alert: notification %s could not be loaded", target_id)
             return
-        outcome = send(name, url, title, body + f"\n{self._settings.base_url}/", failure=failure)
+        outcome = send(
+            name, url, title, body + f"\n{self._settings.base_url}{path}", failure=failure
+        )
         level = logging.INFO if outcome.ok else logging.WARNING
         log.log(level, "Alert: notification %s: %s", name, outcome.detail)
 

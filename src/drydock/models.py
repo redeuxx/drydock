@@ -188,6 +188,9 @@ class Installation(Base):
     instance_id: Mapped[str] = mapped_column(String(32))
     update_check_hours: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
     security_scan_hours: Mapped[int] = mapped_column(Integer, default=24, server_default="24")
+    # The notification target told about new critical and high findings (scans.py); None:
+    # only the bell. Cleared when the target is deleted.
+    security_target_id: Mapped[int | None] = mapped_column(Integer, default=None)
 
 
 # The choices the settings page offers; 0: only when asked from the security page.

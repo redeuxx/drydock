@@ -19,7 +19,13 @@
       <select id="security-scan-hours" class="select" name="security_scan_hours" aria-describedby="security-scan-help">
         {% for h in scan_choices %}<option value="{{ h }}"{% if h == scan_hours %} selected{% endif %}>{{ scan_interval(h) }}</option>{% endfor %}
       </select>
-      <p id="security-scan-help" class="label block whitespace-normal">How often drydock scans each image the hosts' containers use with Trivy and Grype (the <a class="link" href="/security">Security</a> page). Each scan first brings both vulnerability databases up to date, then exports every image that is due from its host to this server's disk and scans it there, one at a time: large images take a while and need room for twice their size in the data volume. A change applies within 5 minutes; operators can scan a host at once from the Security page.</p>
+      <p id="security-scan-help" class="label block whitespace-normal">How often drydock scans each image the hosts' containers use with Trivy and Grype (the <a class="link" href="/security">Security</a> page). Each scan first brings both vulnerability databases up to date, then exports every image that is due from its host to this server's disk and scans it there, one at a time: large images take a while and need room for twice their size in the data volume. A change applies within 5 minutes; operators can scan a host, or one image, at once from the Security page.</p>
+      <label class="fieldset-legend mt-2" for="security-target">Tell about new vulnerabilities</label>
+      <select id="security-target" class="select" name="security_target_id" aria-describedby="security-target-help">
+        <option value="none">Only in drydock's notifications</option>
+        {% for t in targets %}<option value="{{ t.id }}"{% if t.id == security_target_id %} selected{% endif %}>{{ t.name }}{% if not t.enabled %} (disabled){% endif %}</option>{% endfor %}
+      </select>
+      <p id="security-target-help" class="label block whitespace-normal">When a scan finds critical or high vulnerabilities an image did not have at its last scan (every one, at its first), drydock tells admins in its notifications, once per host and scan, and this notification target too. {% if auth.user.role >= Role.superadmin %}Superadmins add targets under <a class="link" href="/notifications">Admin &gt; Notification targets</a>.{% else %}A superadmin adds targets under Admin &gt; Notification targets.{% endif %}</p>
       <div class="mt-2">{{ submit("Save") }}</div>
     </form>
   </div>

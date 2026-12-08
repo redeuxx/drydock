@@ -258,6 +258,8 @@ async def populate(browser: Browser) -> None:
                     scanned_at=now,
                 )
             )
+        if hasattr(models.Installation, "security_target_id"):  # added in revision 0024
+            db.query(models.Installation).one().security_target_id = ops
         if hasattr(models, "DockerEvent"):  # added in revision 0016
             db.add_all(
                 models.DockerEvent(

@@ -7,16 +7,22 @@ with it restores them. Each reveal is audited; no GET request ever returns it.
 """
 
 import base64
+import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from drydock import audit
 from drydock.db import get_db
-from drydock.models import SECURITY_SCAN_HOURS, UPDATE_CHECK_HOURS, Installation
+from drydock.models import (
+    SECURITY_SCAN_HOURS,
+    UPDATE_CHECK_HOURS,
+    Installation,
+    NotificationTarget,
+)
 from drydock.routes.auth import FormStr, client_ip
 from drydock.security.rbac import Role, require_recent_auth, require_role
 from drydock.security.sessions import Auth
@@ -31,11 +37,17 @@ Superadmin = Annotated[Auth, Depends(require_role(Role.superadmin))]
 def settings_page(
     request: Request,
     auth: Auth,
+    db: Session,
     row: Installation,
     errors: list[str],
     status_code: int = 200,
     secret_keys: list[str] | None = None,
 ) -> Response:
+    targets = db.execute(
+        select(NotificationTarget.id, NotificationTarget.name, NotificationTarget.enabled).order_by(
+            NotificationTarget.name
+        )
+    ).all()
     return render(
         request,
         "settings.html",
@@ -45,6 +57,8 @@ def settings_page(
         choices=UPDATE_CHECK_HOURS,
         scan_hours=row.security_scan_hours,
         scan_choices=SECURITY_SCAN_HOURS,
+        targets=targets,
+        security_target_id=row.security_target_id,
         errors=errors,
         secret_keys=secret_keys,
     )
@@ -57,7 +71,7 @@ def as_hours(value: str) -> int:
 
 @router.get("/settings")
 def settings(request: Request, auth: Admin, db: Session = Depends(get_db)) -> Response:
-    return settings_page(request, auth, db.scalars(select(Installation)).one(), [])
+    return settings_page(request, auth, db, db.scalars(select(Installation)).one(), [])
 
 
 @router.post("/settings")
@@ -66,19 +80,37 @@ def settings_submit(
     auth: Admin,
     update_check_hours: FormStr = "",
     security_scan_hours: FormStr = "",
+    security_target_id: Annotated[str | None, Form()] = None,
     db: Session = Depends(get_db),
 ) -> Response:
     """The update checker and the scanner read their intervals at their next loop (at most
-    5 minutes). A form without the scan interval (an older page) keeps it."""
+    5 minutes). A form without the scan interval or the security target (an older page)
+    keeps them (an empty field is no field to FastAPI); "none" is the bell only."""
     row = db.scalars(select(Installation)).one()
     hours = as_hours(update_check_hours)
     scan_hours = as_hours(security_scan_hours) if security_scan_hours else row.security_scan_hours
     if hours not in UPDATE_CHECK_HOURS or scan_hours not in SECURITY_SCAN_HOURS:
         db.rollback()
-        return settings_page(request, auth, row, ["Choose one of the intervals."], 422)
-    before = (row.update_check_hours, row.security_scan_hours)
+        return settings_page(request, auth, db, row, ["Choose one of the intervals."], 422)
+    target = row.security_target_id
+    if security_target_id == "none":
+        target = None
+    elif security_target_id is not None:
+        found = (
+            db.get(NotificationTarget, int(security_target_id))
+            if re.fullmatch(r"[0-9]{1,9}", security_target_id)
+            else None
+        )
+        if found is None:
+            db.rollback()
+            return settings_page(
+                request, auth, db, row, ["Choose an existing notification target."], 422
+            )
+        target = found.id
+    before = (row.update_check_hours, row.security_scan_hours, row.security_target_id)
     row.update_check_hours = hours
     row.security_scan_hours = scan_hours
+    row.security_target_id = target
     audit.record(
         db,
         actor=auth.user.username,
@@ -90,6 +122,8 @@ def settings_submit(
             "was": before[0],
             "security_scan_hours": scan_hours,
             "scan_was": before[1],
+            "security_target_id": target,
+            "security_target_was": before[2],
         },
     )
     db.commit()
@@ -113,5 +147,5 @@ def reveal_secret_key(
     )
     db.commit()
     return settings_page(
-        request, auth, db.scalars(select(Installation)).one(), [], secret_keys=keys
+        request, auth, db, db.scalars(select(Installation)).one(), [], secret_keys=keys
     )

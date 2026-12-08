@@ -227,5 +227,7 @@ async def test_deleting_a_target_clears_it_from_hosts(admin: Browser) -> None:
         db.flush()
         db.get(Host, host_id).alert_target_id = target.id
         target_id = target.id
+    admin.sql("UPDATE installation SET security_target_id = ?", (target_id,))
     assert (await admin.post(f"/notifications/{target_id}/delete", {})).status_code == 303
     assert admin.sql("SELECT alert_target_id FROM hosts WHERE id = ?", (host_id,)) == [(None,)]
+    assert admin.sql("SELECT security_target_id FROM installation") == [(None,)]

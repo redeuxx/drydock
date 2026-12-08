@@ -21,7 +21,10 @@ async def test_admins_set_how_often_updates_are_checked(admin: Browser) -> None:
     assert done.status_code == 303 and done.headers["location"] == "/settings"
     assert admin.sql("SELECT update_check_hours FROM installation") == [(0,)]
     assert admin.sql("SELECT details FROM audit_events WHERE action = 'settings.update'") == [
-        ('{"scan_was": 24, "security_scan_hours": 24, "update_check_hours": 0, "was": 6}',)
+        (
+            '{"scan_was": 24, "security_scan_hours": 24, "security_target_id": null, '
+            '"security_target_was": null, "update_check_hours": 0, "was": 6}',
+        )
     ]
     checker._load_hosts()
     assert checker._every == 0, "read at the next loop: never by itself"
@@ -42,6 +45,26 @@ async def test_admins_set_how_often_updates_are_checked(admin: Browser) -> None:
         )
         assert refused.status_code == 422
     assert admin.sql("SELECT security_scan_hours FROM installation") == [(168,)]
+
+    # The target told about new vulnerabilities: an existing one, or the bell only. A form
+    # without the field keeps it.
+    target = admin.sql(
+        "INSERT INTO notification_targets (name, kind, url_enc, enabled, created_at)"
+        " VALUES ('ops', 'url', 'x', 1, '2026-12-08') RETURNING id"
+    )[0][0]
+    assert "Only in drydock's notifications" in (await admin.get("/settings")).text
+    for wrong in (str(target + 1), "x", "1e3"):
+        refused = await admin.post(
+            "/settings", {"update_check_hours": "0", "security_target_id": wrong}
+        )
+        assert refused.status_code == 422 and "existing notification target" in refused.text
+    await admin.post("/settings", {"update_check_hours": "0", "security_target_id": str(target)})
+    assert admin.sql("SELECT security_target_id FROM installation") == [(target,)]
+    assert f'<option value="{target}" selected>ops</option>' in (await admin.get("/settings")).text
+    await admin.post("/settings", {"update_check_hours": "0"})
+    assert admin.sql("SELECT security_target_id FROM installation") == [(target,)]
+    await admin.post("/settings", {"update_check_hours": "0", "security_target_id": "none"})
+    assert admin.sql("SELECT security_target_id FROM installation") == [(None,)]
 
     await add_user(admin, "runner", "operator")
     await admin.login("runner")

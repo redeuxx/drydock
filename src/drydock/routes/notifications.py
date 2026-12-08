@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from drydock import audit, notify
 from drydock.db import get_db
-from drydock.models import Host, Job, JobNotification, NotificationTarget
+from drydock.models import Host, Installation, Job, JobNotification, NotificationTarget
 from drydock.routes.auth import client_ip
 from drydock.security.rbac import Role, require_recent_auth, require_role
 from drydock.security.sessions import Auth
@@ -327,6 +327,11 @@ def delete_target(
     )
     db.delete(target)  # its job attachments go with it (ON DELETE CASCADE)
     db.execute(update(Host).where(Host.alert_target_id == target_id).values(alert_target_id=None))
+    db.execute(
+        update(Installation)
+        .where(Installation.security_target_id == target_id)
+        .values(security_target_id=None)
+    )
     db.commit()
     return see_other(request, "/notifications")
 

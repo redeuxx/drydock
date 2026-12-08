@@ -144,6 +144,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         status = app.state.status = StatusCollector(app.state.sessionmaker, host_manager)
         events = app.state.events = EventCollector(app.state.sessionmaker, host_manager)
         updates = app.state.updates = UpdateChecker(app.state.sessionmaker, host_manager)
+        notifier = app.state.notifier = Notifier(settings, app.state.sessionmaker, app.state.crypto)
         scanner = app.state.scans = scans.Scanner(
             app.state.sessionmaker,
             host_manager,
@@ -153,10 +154,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 settings.data_dir / "scan-cache",
                 settings.staging_dir / "scans",
             ),
+            notifier,
         )
         # Log reads wait on slow hosts on threads of their own, never the routes' pool.
         app.state.log_limiter = anyio.CapacityLimiter(container_logs.THREADS)
-        notifier = app.state.notifier = Notifier(settings, app.state.sessionmaker, app.state.crypto)
         app.state.oauth_flows = gdrive_oauth.Flows()  # Google Drive connections under way
         # A drive target Google refused: marked, and its jobs' failure targets told once.
         app.state.mark_reconnect = functools.partial(
@@ -234,6 +235,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if events is not None:  # before the notifier: alerts it judged are still told
             await events.close()
             events = None
+        if scanner is not None:  # likewise; and before the tunnels it exports through close
+            await scanner.close()
         if notifier is not None:  # after the dispatcher: the runs it ended still notify
             await run_blocking(notifier.close)
         await rclone.close()  # after the dispatcher: its runs upload through rclone
@@ -243,8 +246,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await events.close()
         if updates is not None:
             await updates.close()
-        if scanner is not None:  # before the tunnels it exports through close
-            await scanner.close()
         if host_manager is not None:
             await host_manager.close()
         engine.dispose()
