@@ -56,6 +56,80 @@ async def test_user_creation_requires_recent_auth(admin: Browser) -> None:
     assert admin.sql("SELECT COUNT(*) FROM users") == [(1,)]
 
 
+UNFINISHED = "Your previous action was not completed"
+
+
+async def test_reauth_after_a_refused_action_says_it_was_not_completed(admin: Browser) -> None:
+    bob = await add_user(admin, "bob", "viewer")
+    expire_reauth(admin)
+    refused = await admin.post(
+        f"/users/{bob}/role",
+        {"role": "admin"},
+        headers={"Referer": f"https://drydock.test/users/{bob}?tab=role"},
+    )
+    assert refused.status_code == 403
+    assert 'name="interrupted" value="1"' in refused.text
+    assert f'name="next" value="/users/{bob}?tab=role"' in refused.text
+    assert admin.sql("SELECT role FROM users WHERE id = ?", (bob,)) == [(10,)]
+
+    wrong = await admin.post(
+        "/reauth",
+        {"password": "wrong password!!", "next": f"/users/{bob}?tab=role", "interrupted": "1"},
+    )
+    assert wrong.status_code == 422
+    assert 'name="interrupted" value="1"' in wrong.text
+
+    done = await admin.post(
+        "/reauth",
+        {"password": PASSWORD, "next": f"/users/{bob}?tab=role", "interrupted": "1"},
+        headers={"HX-Request": "true"},
+    )
+    assert done.status_code == 204
+    assert done.headers["HX-Redirect"] == f"/users/{bob}?tab=role&unfinished=1"
+    page = await admin.get(done.headers["HX-Redirect"])
+    assert UNFINISHED in page.text
+    assert admin.sql("SELECT role FROM users WHERE id = ?", (bob,)) == [(10,)]
+
+
+async def test_reauth_notice_appears_on_the_containers_page_too(admin: Browser) -> None:
+    expire_reauth(admin)
+    refused = await admin.post(
+        "/containers/actions",
+        {"host": "1", "action": f"remove:{'a' * 64}"},
+        headers={"Referer": "https://drydock.test/containers?host=1&status=unhealthy"},
+    )
+    assert refused.status_code == 403
+    assert 'name="next" value="/containers?host=1&amp;status=unhealthy"' in refused.text
+
+    done = await admin.post(
+        "/reauth",
+        {
+            "password": PASSWORD,
+            "next": "/containers?host=1&status=unhealthy",
+            "interrupted": "1",
+        },
+    )
+    assert done.status_code == 303
+    assert done.headers["location"] == "/containers?host=1&status=unhealthy&unfinished=1"
+    page = await admin.get(done.headers["location"])
+    assert UNFINISHED in page.text
+    assert not admin.sql("SELECT 1 FROM audit_events WHERE action = 'container.remove'")
+
+
+async def test_reauth_before_a_form_does_not_claim_an_action_was_skipped(admin: Browser) -> None:
+    expire_reauth(admin)
+    asked = await admin.get("/hosts/new?kind=ssh")
+    assert asked.status_code == 303
+    form = await admin.get(asked.headers["location"])
+    assert 'name="interrupted"' not in form.text
+
+    done = await admin.post("/reauth", {"password": PASSWORD, "next": "/hosts/new?kind=ssh"})
+    assert done.status_code == 303
+    assert done.headers["location"] == "/hosts/new?kind=ssh"
+    page = await admin.get("/hosts/new?kind=ssh")
+    assert UNFINISHED not in page.text
+
+
 async def test_last_superadmin_is_protected(admin: Browser) -> None:
     for path, data in (
         ("/users/1/role", {"role": "admin"}),

@@ -8,7 +8,6 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import anyio
 import anyio.to_thread
@@ -302,16 +301,14 @@ async def login_required(request: Request, _exc: LoginRequired) -> Response:
 
 async def recent_auth_required(request: Request, exc: RecentAuthRequired) -> Response:
     # Return to the page the form was on; the user resubmits after re-entering the password.
-    referer = urlsplit(request.headers.get("referer", ""))
-    same_host = referer.netloc == request.headers.get("host")
-    next_path = auth.safe_next(referer.path) if same_host else "/"
     return render(
         request,
         "reauth.html",
         403,
         auth=exc.auth,
-        next=next_path,
+        next=auth.page_the_form_was_on(request),
         error="Re-enter your password to continue.",
+        interrupted=True,
     )
 
 

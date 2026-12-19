@@ -2,7 +2,7 @@
 
 import re
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -45,6 +45,29 @@ def safe_next(value: str | None) -> str:
     if parts.scheme or parts.netloc or any(not 0x21 <= ord(c) <= 0x7E for c in value):
         return "/"
     return value
+
+
+def page_the_form_was_on(request: Request) -> str:
+    """The same-site page a refused form was submitted from, query string included."""
+    referer = urlsplit(request.headers.get("referer", ""))
+    if referer.netloc != request.headers.get("host"):
+        return "/"
+    path = referer.path or "/"
+    target = f"{path}?{referer.query}" if referer.query else path
+    return safe_next(target)
+
+
+def with_unfinished(url: str) -> str:
+    """Marks a return after re-auth so the page can say the interrupted action was not done."""
+    target = safe_next(url)
+    parts = urlsplit(target)
+    pairs = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key != "unfinished"
+    ]
+    pairs.append(("unfinished", "1"))
+    return safe_next(urlunsplit(("", "", parts.path or "/", urlencode(pairs), "")))
 
 
 def login_response(request: Request, db: Session, user: User, target: str) -> Response:
@@ -207,7 +230,9 @@ def reauth_form(
     next_path: Annotated[str, Query(alias="next")] = "/",
     auth: Auth = Depends(require_role(Role.viewer)),
 ) -> Response:
-    return render(request, "reauth.html", auth=auth, next=safe_next(next_path), error=None)
+    return render(
+        request, "reauth.html", auth=auth, next=safe_next(next_path), error=None, interrupted=False
+    )
 
 
 @router.post("/reauth")
@@ -215,21 +240,39 @@ def reauth_submit(
     request: Request,
     password: FormStr = "",
     next_path: Annotated[str, Form(alias="next")] = "/",
+    interrupted: FormStr = "",
     auth: Auth = Depends(require_role(Role.viewer)),
     db: Session = Depends(get_db),
 ) -> Response:
     limiter = request.app.state.login_limiter
     ip = client_ip(request) or ""
     target = safe_next(next_path)
+    unfinished = interrupted == "1"
     if limiter.blocked(auth.user.username, ip):
-        return render(request, "reauth.html", 429, auth=auth, next=target, error=TOO_MANY)
+        return render(
+            request,
+            "reauth.html",
+            429,
+            auth=auth,
+            next=target,
+            error=TOO_MANY,
+            interrupted=unfinished,
+        )
     if not passwords.verify_password(auth.user.password_hash, password):
         limiter.failure(auth.user.username, ip)
         audit.record(db, actor=auth.user.username, action="auth.reauth", outcome="failure", ip=ip)
         db.commit()
-        return render(request, "reauth.html", 422, auth=auth, next=target, error=LOGIN_FAILED)
+        return render(
+            request,
+            "reauth.html",
+            422,
+            auth=auth,
+            next=target,
+            error=LOGIN_FAILED,
+            interrupted=unfinished,
+        )
     limiter.reset(auth.user.username, ip)
     auth.session.reauth_at = utcnow()
     audit.record(db, actor=auth.user.username, action="auth.reauth", ip=ip)
     db.commit()
-    return see_other(request, target)
+    return see_other(request, with_unfinished(target) if unfinished else target)

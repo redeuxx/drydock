@@ -126,6 +126,11 @@
     </div>
   </div>
   <main id="main" class="mx-auto w-full {% block width %}max-w-5xl{% endblock %} px-4 py-6 sm:px-6">
+    {% if auth and request.url.path != "/reauth" and request.query_params.get("unfinished") == "1" %}
+    <div role="alert" class="alert alert-warning alert-soft mb-4" data-focus-result>
+      <span>Your previous action was not completed because drydock needed your password again. Submit it again.</span>
+    </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </body>
