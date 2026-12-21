@@ -3,7 +3,7 @@
 {% block title %}Restore #{{ run.id }} ({{ run.status|replace("_", " ") }}){% endblock %}
 {% block content %}
 <div class="mb-2 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold">Restore #{{ run.id }}</h1>
+  <h1 class="text-2xl font-semibold">Restore #{{ run.id }}</h1>
   {{ run_status_badge(run.status) }}
   {% if "signed" in doc %}
   {% if signed %}<span class="badge badge-soft badge-success">signed</span>{% else %}<span class="badge badge-soft badge-warning">not signed by this drydock</span>{% endif %}
@@ -14,7 +14,7 @@
 {{ alerts(errors) }}
 
 {% if active %}
-<section class="card bg-base-100 shadow-sm" aria-labelledby="log-heading">
+<section class="card bg-base-100" aria-labelledby="log-heading">
   <div class="card-body">
     <h2 id="log-heading" class="card-title">{% if run.status == "verifying" %}2. Verify{% else %}Restoring{% endif %} <span class="text-sm font-normal opacity-70">(updates every 2 seconds)</span></h2>
     {% if run.status == "verifying" %}<p class="text-sm">Drydock reads the whole archive and checks every member before anything else happens. No host is contacted until it has passed. This page shows the plan form when it is done.</p>{% endif %}
@@ -36,7 +36,7 @@
 <div role="status" class="alert alert-warning alert-soft mb-4"><span>This archive is not signed by this drydock's secret keys: anyone with access to the storage could have made it. Restoring it needs your password from the last 10 minutes.</span></div>
 {% endif %}
 
-<section class="card mb-4 bg-base-100 shadow-sm" aria-labelledby="contents-heading">
+<section class="card mb-4 bg-base-100" aria-labelledby="contents-heading">
   <div class="card-body">
     <h2 id="contents-heading" class="card-title">Verified contents</h2>
     <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -59,7 +59,7 @@
 </section>
 
 {% if signed or auth.user.role >= Role.superadmin %}
-<section class="card mb-4 bg-base-100 shadow-sm" aria-labelledby="plan-heading">
+<section class="card mb-4 bg-base-100" aria-labelledby="plan-heading">
   <div class="card-body">
     <h2 id="plan-heading" class="card-title">3. Plan</h2>
     <p class="text-sm">Planning reads the target host's current state and changes nothing. You confirm the result below.</p>
@@ -158,7 +158,7 @@
 {% endif %}
 
 {% if summary %}
-<section class="card mb-4 border border-warning/40 bg-base-100 shadow-sm" aria-labelledby="confirm-heading">
+<section class="card mb-4 border border-warning/40 bg-base-100" aria-labelledby="confirm-heading">
   <div class="card-body">
     <h2 id="confirm-heading" class="card-title">4. Confirm</h2>
     <p class="text-sm">This is what the restore will do. Drydock plans it again right before it runs and stops if anything differs.</p>
@@ -234,7 +234,7 @@
 </section>
 {% endif %}
 
-<section class="card bg-base-100 shadow-sm" aria-labelledby="discard-heading">
+<section class="card bg-base-100" aria-labelledby="discard-heading">
   <div class="card-body">
     <h2 id="discard-heading" class="card-title">Discard</h2>
     <p class="text-sm">Removes the verified data drydock staged for this restore. Unconfirmed restores are discarded after 24 hours.</p>

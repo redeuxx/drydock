@@ -2,58 +2,59 @@
 {% from "_macros.html" import run_status_badge, job_run_facts, submit with context %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Dashboard</h1>
-{# Open or closed by default per the account preference; toggling here is not saved. #}
-<details class="mb-4"{% if not auth.user.hosts_collapsed %} open{% endif %}>
-  <summary class="mb-2 cursor-pointer text-xl font-bold"><h2 class="inline">Hosts</h2></summary>
-  {% include "status/_hosts.html" %}
-</details>
-<div class="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-  <a href="/jobs" class="card bg-base-100 shadow-sm hover:shadow">
-    <div class="card-body p-4"><p class="text-sm opacity-70">Jobs</p><p class="text-2xl font-bold">{{ jobs|length }}</p><p class="text-xs opacity-70">{{ enabled }} enabled</p></div>
+<h1 class="mb-4 text-2xl font-semibold">Dashboard</h1>
+{% if failed %}
+<section class="card mb-4 border border-error/40 bg-base-100" aria-labelledby="failed-heading">
+  <div class="card-body gap-1 p-4">
+    <h2 id="failed-heading" class="card-title">Needs attention</h2>
+    <ul class="flex flex-col gap-1 text-sm">
+      {% for run in failed %}
+      <li class="flex flex-wrap items-center gap-x-2"><span><a class="link" href="/runs/{{ run.id }}">Run #{{ run.id }}</a> of {{ names.get(run.job_id, "a deleted job") }}{% if run.target_label %} ({{ run.target_label }}){% endif %} {{ run_status_badge(run.status) }} <span class="opacity-70">{{ run.created_at|ago }}{% if run.error %}: {{ run.error|truncate(120) }}{% endif %}</span></span>
+        {%- if auth.user.role >= Role.operator %}
+        <form method="post" action="/runs/{{ run.id }}/dismiss" hx-post="/runs/{{ run.id }}/dismiss" hx-nonce="{{ csp_nonce }}" class="ml-auto">
+          <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
+          {{ submit("Dismiss", "btn-ghost btn-xs", "run #" ~ run.id) }}
+        </form>
+        {%- endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+{# One panel; the grid's background shows through its gaps as the lines between them. #}
+<div class="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-box border border-base-300 bg-base-300 lg:grid-cols-4">
+  <a href="/jobs" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
+    <p class="opacity-70">Jobs</p><p class="text-2xl font-semibold tabular-nums">{{ jobs|length }}</p><p class="text-xs opacity-70">{{ enabled }} enabled</p>
   </a>
-  <a href="/runs?status=queued&amp;status=running" class="card bg-base-100 shadow-sm hover:shadow">
-    <div class="card-body p-4"><p class="text-sm opacity-70">Running or queued</p><p class="text-2xl font-bold">{{ active }}</p><p class="text-xs opacity-70">runs now</p></div>
+  <a href="/runs?status=queued&amp;status=running" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
+    <p class="opacity-70">Running or queued</p><p class="text-2xl font-semibold tabular-nums">{{ active }}</p><p class="text-xs opacity-70">runs now</p>
   </a>
-  <a href="/runs?status=failed&amp;status=interrupted" class="card bg-base-100 shadow-sm hover:shadow">
-    <div class="card-body p-4"><p class="text-sm opacity-70">Failed, last {{ failure_days }} days</p><p class="text-2xl font-bold{% if failed_count %} text-error{% endif %}">{{ failed_count }}</p><p class="text-xs opacity-70">backups that failed or were interrupted</p></div>
+  <a href="/runs?status=failed&amp;status=interrupted" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
+    <p class="opacity-70">Failed, last {{ failure_days }} days</p><p class="text-2xl font-semibold tabular-nums{% if failed_count %} text-error{% endif %}">{{ failed_count }}</p><p class="text-xs opacity-70">backups that failed or were interrupted</p>
   </a>
-  <a href="/backups" class="card bg-base-100 shadow-sm hover:shadow">
-    <div class="card-body p-4"><p class="text-sm opacity-70">Backups</p><p class="text-2xl font-bold">{{ backup_count }}</p><p class="text-xs opacity-70">{{ backup_bytes|filesize or "0 bytes" }} in the catalog</p></div>
+  <a href="/backups" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
+    <p class="opacity-70">Backups</p><p class="text-2xl font-semibold tabular-nums">{{ backup_count }}</p><p class="text-xs opacity-70">{{ backup_bytes|filesize or "0 bytes" }} in the catalog</p>
   </a>
 </div>
-<div class="grid gap-4 md:grid-cols-2">
-  {% if failed %}
-  <section class="card border border-error/40 bg-base-100 shadow-sm md:col-span-2" aria-labelledby="failed-heading">
-    <div class="card-body">
-      <h2 id="failed-heading" class="card-title">Needs attention</h2>
-      <ul class="flex flex-col gap-1 text-sm">
-        {% for run in failed %}
-        <li class="flex flex-wrap items-center gap-x-2"><span><a class="link" href="/runs/{{ run.id }}">Run #{{ run.id }}</a> of {{ names.get(run.job_id, "a deleted job") }}{% if run.target_label %} ({{ run.target_label }}){% endif %} {{ run_status_badge(run.status) }} <span class="opacity-70">{{ run.created_at|ago }}{% if run.error %}: {{ run.error|truncate(120) }}{% endif %}</span></span>
-          {%- if auth.user.role >= Role.operator %}
-          <form method="post" action="/runs/{{ run.id }}/dismiss" hx-post="/runs/{{ run.id }}/dismiss" hx-nonce="{{ csp_nonce }}" class="ml-auto">
-            <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
-            {{ submit("Dismiss", "btn-ghost btn-xs", "run #" ~ run.id) }}
-          </form>
-          {%- endif %}</li>
-        {% endfor %}
-      </ul>
-    </div>
-  </section>
-  {% endif %}
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="recent-heading">
+{# Open or closed by default per the account preference; toggling here is not saved. #}
+<details class="mb-4"{% if not auth.user.hosts_collapsed %} open{% endif %}>
+  <summary class="mb-2 cursor-pointer text-lg font-semibold"><h2 class="inline">Hosts</h2></summary>
+  {% include "status/_hosts.html" %}
+</details>
+<div class="grid items-start gap-4 xl:grid-cols-3">
+  <section class="@container card bg-base-100 xl:col-span-2" aria-labelledby="recent-heading">
     <div class="card-body">
       <h2 id="recent-heading" class="card-title">Recent backups</h2>
       {% if recent %}
-      <ul class="flex flex-col gap-1 text-sm">
+      <ul class="divide-y divide-base-300">
         {% for job_run in recent %}
         {% set facts = job_run_facts(job_run) %}
-        <li>
+        <li class="py-2 first:pt-0 last:pb-0">
           <div class="flex flex-wrap items-center gap-x-2">
-            <a class="link" href="/runs/{{ job_run.first.id }}">#{{ job_run.first.id }}</a>
-            {% if job_run.first.job_id in names %}<a class="link" href="/jobs/{{ job_run.first.job_id }}">{{ job_run.job_name }}</a>{% else %}<span>a deleted job</span>{% endif %}
+            <a class="link link-hover opacity-70" href="/runs/{{ job_run.first.id }}">#{{ job_run.first.id }}</a>
+            {% if job_run.first.job_id in names %}<a class="link link-hover font-medium" href="/jobs/{{ job_run.first.job_id }}">{{ job_run.job_name }}</a>{% else %}<span>a deleted job</span>{% endif %}
             {{ run_status_badge(job_run.worst.status) }}
-            <span class="opacity-70">{{ job_run.first.created_at|ago }}{% if facts %} &middot; {{ facts }}{% endif %}</span>
+            <span class="opacity-70 tabular-nums @xl:ml-auto">{{ job_run.first.created_at|ago }}{% if facts %} &middot; {{ facts }}{% endif %}</span>
           </div>
           {% if job_run.error %}<p class="text-xs text-error">{{ job_run.error|truncate(160) }}</p>{% endif %}
           {% if job_run.runs|length > 1 %}
@@ -74,13 +75,14 @@
       {% endif %}
     </div>
   </section>
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="next-heading">
+  <div class="flex flex-col gap-4">
+  <section class="card bg-base-100" aria-labelledby="next-heading">
     <div class="card-body">
       <h2 id="next-heading" class="card-title">Next scheduled runs</h2>
       {% if upcoming %}
-      <ul class="flex flex-col gap-1 text-sm">
+      <ul class="flex flex-col gap-2">
         {% for when, name, link in upcoming %}
-        <li>{% if link %}<a class="link" href="{{ link }}">{{ name }}</a>{% else %}{{ name }}{% endif %} <span class="opacity-70">{{ when|stamp(False) }}</span></li>
+        <li>{% if link %}<a class="link link-hover font-medium" href="{{ link }}">{{ name }}</a>{% else %}{{ name }}{% endif %} <span class="block text-xs opacity-70">{{ when|stamp(False) }}</span></li>
         {% endfor %}
       </ul>
       {% else %}
@@ -89,7 +91,7 @@
     </div>
   </section>
   {% if storage %}
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="storage-heading">
+  <section class="card bg-base-100" aria-labelledby="storage-heading">
     <div class="card-body">
       <h2 id="storage-heading" class="card-title">Storage</h2>
       <ul class="flex flex-col gap-1 text-sm">
@@ -100,5 +102,6 @@
     </div>
   </section>
   {% endif %}
+  </div>
 </div>
 {% endblock %}

@@ -3,7 +3,7 @@
 {% block title %}Notifications{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold">Notifications</h1>
+  <h1 class="text-2xl font-semibold">Notifications</h1>
   {% if feed and feed.unread %}
   <form method="post" action="/feed/read" hx-post="/feed/read" hx-nonce="{{ csp_nonce }}" class="ml-auto">
     <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">

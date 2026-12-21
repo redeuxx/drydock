@@ -3,7 +3,7 @@
 {% block title %}Job {{ job.name }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold break-all">Job {{ job.name }}</h1>
+  <h1 class="text-2xl font-semibold break-all">Job {{ job.name }}</h1>
   {% if not job.enabled %}<span class="badge badge-soft badge-error">disabled</span>{% endif %}
   <div class="ml-auto flex gap-2">
   {% if auth.user.role >= Role.admin %}<a href="/jobs/{{ job.id }}/edit" class="btn btn-outline">Edit</a>{% endif %}
@@ -30,7 +30,7 @@
 {% endif %}
 
 <div class="grid gap-4 md:grid-cols-2">
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="summary-heading">
+  <section class="card bg-base-100" aria-labelledby="summary-heading">
     <div class="card-body">
       <h2 id="summary-heading" class="card-title">Summary</h2>
       <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -56,7 +56,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="runs-heading">
+  <section class="card bg-base-100" aria-labelledby="runs-heading">
     <div class="card-body">
       <h2 id="runs-heading" class="card-title">Recent runs</h2>
       {% if runs %}

@@ -16,10 +16,10 @@
 {% set columns = [
   ("name", "Name", ""),
   ("state", "State", "w-28 max-sm:hidden"),
-  (None, "Version", "w-32 max-xl:hidden"),
-  ("cpu", "CPU", "w-24 max-sm:hidden"),
-  ("memory", "Memory", "w-36 max-sm:hidden"),
-  (None, "Last backup", "w-44 max-sm:w-28"),
+  (None, "Version", "w-32 max-2xl:hidden"),
+  ("cpu", "CPU", "w-24 max-lg:hidden"),
+  ("memory", "Memory", "w-44 2xl:w-48 max-lg:hidden"),
+  (None, "Last backup", "w-40 max-sm:w-28"),
 ] %}
 {% if not chosen %}{% set columns = columns[:1] + [(None, "Host", "w-32 max-md:hidden")] + columns[1:] %}{% endif %}
 {% set state_tones = {"running": "badge-success", "paused": "badge-warning", "restarting": "badge-warning", "exited": "badge-neutral", "dead": "badge-error", "created": "badge-info"} %}
@@ -29,7 +29,7 @@
 {% macro confirm(id, value, title, text) -%}
 <dialog id="{{ id }}" class="modal" aria-labelledby="{{ id }}-title">
   <div class="modal-box">
-    <h2 id="{{ id }}-title" class="mb-2 text-lg font-bold">{{ title }}</h2>
+    <h2 id="{{ id }}-title" class="mb-2 text-lg font-semibold">{{ title }}</h2>
     <p class="text-sm break-words">{{ text }}</p>
     {{ busy_note("Stopping waits for each container's stop timeout (10 seconds unless it sets its own).") }}
     <div class="modal-action">
@@ -134,7 +134,7 @@
 </div>
 <dialog id="update-stack" class="modal" aria-labelledby="update-stack-title">
   <div class="modal-box">
-    <h2 id="update-stack-title" class="mb-2 text-lg font-bold">Update stack {{ stack }}</h2>
+    <h2 id="update-stack-title" class="mb-2 text-lg font-semibold">Update stack {{ stack }}</h2>
     <p class="text-sm break-words">Pull the newer images of {{ stack }} first, then make its containers that have one again in dependency order, waiting for each one's healthy dependencies. If any of them does not start or become healthy, all of them are put back. Containers without a newer image are left alone.</p>
     <div class="modal-action">
       <form method="dialog"><button class="btn btn-sm">Cancel</button></form>
@@ -155,7 +155,7 @@
 {# Every column but Name has a width, so none collapses and spills its header over the
    next. The columns fit a desktop page; only a phone may scroll sideways. #}
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm table-fixed w-full">
+  <table class="table table-sm table-fixed w-full">
     <thead>
       <tr>
         {% if operator %}<th scope="col" class="w-8"><input type="checkbox" class="checkbox checkbox-xs" data-select-all aria-label="Select all shown"></th>{% endif %}
@@ -178,17 +178,17 @@
         <td>
           <div class="flex min-w-0 items-center gap-1 font-semibold"><button type="button" class="truncate cursor-pointer after:absolute after:inset-0" commandfor="ctr-{{ loop.index }}" command="show-modal" aria-haspopup="dialog" title="{{ c.name }}">{{ c.name }}</button>{% if v and v.state == "update" %}<span class="badge badge-soft badge-info badge-xs shrink-0" title="{{ v.reason }} {{ v.moves }}">update</span>{% endif %}</div>
           {# On a phone the State column folds in here. #}
-          <div class="flex min-w-0 items-center gap-1 text-xs"><span class="badge badge-soft badge-xs sm:hidden {{ state_tones.get(c.state, 'badge-neutral') }}">{{ c.state }}{% if c.health %}, {{ c.health }}{% endif %}</span>{% if c.project %}<span class="truncate opacity-60" title="Stack {{ c.project }}">{{ c.project }}</span>{% endif %}{% if c.version %}<span class="truncate opacity-60 xl:hidden" title="Version {{ c.version }}">{{ c.version }}</span>{% endif %}</div>
+          <div class="flex min-w-0 items-center gap-1 text-xs"><span class="badge badge-soft badge-xs sm:hidden {{ state_tones.get(c.state, 'badge-neutral') }}">{{ c.state }}{% if c.health %}, {{ c.health }}{% endif %}</span>{% if c.project %}<span class="truncate opacity-60" title="Stack {{ c.project }}">{{ c.project }}</span>{% endif %}{% if c.version %}<span class="truncate opacity-60 2xl:hidden" title="Version {{ c.version }}">{{ c.version }}</span>{% endif %}</div>
         </td>
         {% if not chosen %}<td class="truncate max-md:hidden" title="{{ r.host.name }}">{{ r.host.name }}</td>{% endif %}
         <td class="truncate max-sm:hidden" title="{{ c.status_text }}">
           <span class="badge badge-soft badge-sm {{ state_tones.get(c.state, 'badge-neutral') }}">{{ c.state }}</span>
           {% if c.health %}<span class="ml-1 inline-block size-2 rounded-full {{ health_tones[c.health] }}" title="{{ c.health }}"></span><span class="sr-only">, {{ c.health }}</span>{% endif %}
         </td>
-        <td class="truncate max-xl:hidden" title="{{ c.version }}">{{ c.version }}</td>
+        <td class="truncate max-2xl:hidden" title="{{ c.version }}">{{ c.version }}</td>
         {% set lines = r.lines %}
-        <td class="truncate max-sm:hidden">{% if c.cpu_percent is not none %}{{ "%.1f"|format(c.cpu_percent) }}%{% endif %}{{ sparkline(lines[0], None, "block h-3 w-full", floor=1) }}</td>
-        <td class="truncate max-sm:hidden">{% if c.mem_bytes is not none %}{{ c.mem_bytes|filesize }}{% if c.mem_limit %} / {{ c.mem_limit|filesize }}{% endif %}{% endif %}{{ sparkline(lines[1], c.mem_limit, "block h-3 w-full") }}</td>
+        <td class="truncate max-lg:hidden">{% if c.cpu_percent is not none %}{{ "%.1f"|format(c.cpu_percent) }}%{% endif %}{{ sparkline(lines[0], None, "block h-3 w-full", floor=1) }}</td>
+        <td class="truncate max-lg:hidden">{% if c.mem_bytes is not none %}{{ c.mem_bytes|filesize }}{% if c.mem_limit %} / {{ c.mem_limit|filesize }}{% endif %}{% endif %}{{ sparkline(lines[1], c.mem_limit, "block h-3 w-full") }}</td>
         <td><div class="flex flex-wrap items-center gap-x-2 gap-y-1">{{ last_backup(r) }}</div></td>
         {% if operator %}
         {% set items -%}
@@ -228,7 +228,7 @@
 {% set jobs = r.jobs %}
 <dialog id="ctr-{{ loop.index }}" class="modal" aria-labelledby="ctr-{{ loop.index }}-title">
   <div class="modal-box">
-    <h2 id="ctr-{{ loop.index }}-title" class="mb-3 text-lg font-bold break-all">{{ c.name }}</h2>
+    <h2 id="ctr-{{ loop.index }}-title" class="mb-3 text-lg font-semibold break-all">{{ c.name }}</h2>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt class="font-semibold">Host</dt><dd class="break-all">{{ r.host.name }}</dd>
       <dt class="font-semibold">ID</dt><dd class="font-mono text-xs break-all">{{ c.id }}</dd>
@@ -289,7 +289,7 @@
 {% if operator and v and v.state == "update" %}
 <dialog id="ctr-{{ loop.index }}-update" class="modal" aria-labelledby="ctr-{{ loop.index }}-update-title">
   <div class="modal-box">
-    <h2 id="ctr-{{ loop.index }}-update-title" class="mb-2 text-lg font-bold">Update {{ c.name }}</h2>
+    <h2 id="ctr-{{ loop.index }}-update-title" class="mb-2 text-lg font-semibold">Update {{ c.name }}</h2>
     <p class="text-sm break-words">Pull {{ v.ref }} at <span class="font-mono text-xs">{{ v.latest[:19] }}</span> and make {{ c.name }} again with it, keeping its configuration. It is stopped meanwhile (its own stop timeout), and put back as it was if the new one does not start or become healthy. A backup first is up to you.</p>
     <div class="modal-action">
       <form method="dialog"><button class="btn btn-sm">Cancel</button></form>

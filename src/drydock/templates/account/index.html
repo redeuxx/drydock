@@ -3,10 +3,10 @@
 {% block title %}Account{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-3xl font-bold">Account</h1>
+  <h1 class="text-2xl font-semibold">Account</h1>
   <a href="/account/password" class="btn btn-outline btn-sm">Change password</a>
 </div>
-<section class="card mb-6 bg-base-100 shadow-sm">
+<section class="card mb-6 bg-base-100">
   <div class="card-body">
     <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
       <dt class="font-semibold">Username</dt><dd>{{ auth.user.username }}</dd>
@@ -15,7 +15,7 @@
   </div>
 </section>
 <h2 class="mb-2 text-xl font-semibold">Preferences</h2>
-<section class="card mb-6 bg-base-100 shadow-sm">
+<section class="card mb-6 bg-base-100">
   <div class="card-body">
     <form method="post" action="/account/preferences" hx-post="/account/preferences" hx-nonce="{{ csp_nonce }}" class="flex flex-col items-start gap-2">
       <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
@@ -29,7 +29,7 @@
 </section>
 <h2 class="mb-2 text-xl font-semibold">Active sessions</h2>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra">
+  <table class="table">
     <thead><tr><th scope="col">Signed in</th><th scope="col">Last seen</th><th scope="col">IP</th><th scope="col"><span class="sr-only">Current</span></th></tr></thead>
     <tbody>
       {% for s in sessions %}

@@ -3,9 +3,9 @@
 {% from "hosts/_fields.html" import connection_fields, key_fields %}
 {% block title %}Add {{ "SSH host" if form.kind == "ssh" else "local host" }}{% endblock %}
 {% block content %}
-<section class="card mx-auto max-w-xl bg-base-100 shadow-sm">
+<section class="card max-w-3xl bg-base-100">
   <div class="card-body">
-    <h1 class="card-title text-2xl">Add {{ "SSH host" if form.kind == "ssh" else "local host" }}</h1>
+    <h1 class="card-title">Add {{ "SSH host" if form.kind == "ssh" else "local host" }}</h1>
     {% if form.kind == "ssh" %}
     <p class="opacity-70">After adding the host, put its public key in the SSH user's authorized_keys, then scan and trust the host key.</p>
     {% else %}

@@ -2,14 +2,14 @@
 {% from "_macros.html" import outcome_badge %}
 {% block title %}Audit log{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Audit log</h1>
+<h1 class="mb-4 text-2xl font-semibold">Audit log</h1>
 {# One truncated line per cell keeps the table inside the page. Each row's time is a button
    stretched over the row that opens the event's dialog (below the table) with every field. #}
 <div class="overflow-hidden rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm table-fixed w-full">
+  <table class="table table-sm table-fixed w-full">
     <thead>
       <tr>
-        <th scope="col" class="w-44">Time</th>
+        <th scope="col" class="w-44 sm:w-52 2xl:w-76">Time</th>
         <th scope="col" class="w-28 max-sm:hidden">Actor</th>
         <th scope="col" class="w-32 max-md:hidden">IP</th>
         <th scope="col">Action</th>
@@ -36,7 +36,7 @@
 {% for event, details in rows %}
 <dialog id="audit-{{ event.id }}" class="modal" aria-labelledby="audit-{{ event.id }}-title">
   <div class="modal-box">
-    <h2 id="audit-{{ event.id }}-title" class="mb-3 text-lg font-bold"><code>{{ event.action }}</code></h2>
+    <h2 id="audit-{{ event.id }}-title" class="mb-3 text-lg font-semibold"><code>{{ event.action }}</code></h2>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt class="font-semibold">Time</dt><dd>{{ event.ts|stamp }}</dd>
       <dt class="font-semibold">Actor</dt><dd class="break-all">{{ event.actor or "" }}</dd>

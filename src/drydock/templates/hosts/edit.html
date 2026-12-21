@@ -4,7 +4,7 @@
 {% block title %}Host {{ host.name }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold">Host {{ host.name }}</h1>
+  <h1 class="text-2xl font-semibold">Host {{ host.name }}</h1>
   {{ host_status_badge(status) }}
   {% if host.kind == "ssh" %}<span class="badge badge-soft badge-neutral">SSH</span>{% endif %}
 </div>
@@ -26,7 +26,7 @@
 <p class="mb-4 opacity-70">Changes to the connection, the key or the trusted host key need your password from the last 10 minutes.</p>
 
 <div class="grid gap-4 md:grid-cols-2">
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="connection-heading">
+  <section class="card bg-base-100" aria-labelledby="connection-heading">
     <div class="card-body">
       <h2 id="connection-heading" class="card-title">Connection</h2>
       {{ alerts(errors) }}
@@ -42,7 +42,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="test-heading">
+  <section class="card bg-base-100" aria-labelledby="test-heading">
     <div class="card-body">
       <h2 id="test-heading" class="card-title">Connection test</h2>
       <p class="text-sm opacity-70">Reads the daemon's version and negotiates the API version drydock will use.</p>
@@ -67,7 +67,7 @@
   </section>
 
   {% if host.kind == "ssh" %}
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="hostkey-heading">
+  <section class="card bg-base-100" aria-labelledby="hostkey-heading">
     <div class="card-body">
       <h2 id="hostkey-heading" class="card-title">Host key</h2>
       {% if host.host_key_fingerprint %}
@@ -115,7 +115,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="key-heading">
+  <section class="card bg-base-100" aria-labelledby="key-heading">
     <div class="card-body">
       <h2 id="key-heading" class="card-title">SSH key</h2>
       {% if host.ssh_public_key %}
@@ -138,7 +138,7 @@
   </section>
   {% endif %}
 
-  <section class="card bg-base-100 shadow-sm md:col-span-2" aria-labelledby="containers-heading">
+  <section class="card bg-base-100 md:col-span-2" aria-labelledby="containers-heading">
     <div class="card-body">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 id="containers-heading" class="card-title">Containers</h2>
@@ -155,7 +155,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm md:col-span-2" aria-labelledby="alerts-heading">
+  <section class="card bg-base-100 md:col-span-2" aria-labelledby="alerts-heading">
     <div class="card-body">
       <h2 id="alerts-heading" class="card-title">Alerts</h2>
       <p class="text-sm">When a container becomes unhealthy, dies with an error, keeps restarting, or this host has been unreachable for 5 minutes, drydock says so in the bell (for admins) and to the target below, once, and again when it recovers. Containers a backup, restore or update is working on are left out.</p>
@@ -172,7 +172,7 @@
       </form>
     </div>
   </section>
-  <section class="card border border-error/40 bg-base-100 shadow-sm md:col-span-2" aria-labelledby="danger-heading">
+  <section class="card border border-error/40 bg-base-100 md:col-span-2" aria-labelledby="danger-heading">
     <div class="card-body">
       <h2 id="danger-heading" class="card-title">Remove host</h2>
       <p class="text-sm">Drydock forgets the host and its key. Nothing on the host changes.</p>

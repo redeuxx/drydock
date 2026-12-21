@@ -4,7 +4,7 @@
 {% from "_interval.html" import scan_interval %}
 {% block title %}Security{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-3xl font-bold">Security</h1>
+<h1 class="mb-1 text-2xl font-semibold">Security</h1>
 {% set operator = auth.user.role >= Role.operator %}
 <p class="mb-4 text-sm opacity-70">Known vulnerabilities in the images your containers and stacks use, found by both Trivy and Grype. Drydock brings both vulnerability databases up to date before each scan, then exports each image from its host and scans it; nothing runs on the hosts. {% if hours %}Every image is scanned again: {{ scan_interval(hours)|lower }}{% else %}Images are scanned only when asked{% endif %}{% if auth.user.role >= Role.admin %} (<a class="link" href="/settings">settings</a>){% endif %}.{% if operator %} Scan now (a host, or all of them) and each image's Scan start a scan at once, databases included; each host or image can be asked for at most every {{ manual_minutes }} minutes.{% endif %}</p>
 {# Image names and container names come from the hosts, findings from the scanners:
@@ -43,7 +43,7 @@
   {% for s in severities %}{{ severity_count(s, total[s]) }} <span class="opacity-70">{{ s }}</span>{% endfor %}
 </div>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm">
+  <table class="table table-sm">
     <thead><tr><th scope="col">Image</th>{% if not chosen %}<th scope="col">Host</th>{% endif %}<th scope="col">Used by</th>{% for s in severities %}<th scope="col" class="text-center{% if s in ('low', 'unknown') %} max-md:hidden{% endif %}">{{ s|capitalize }}</th>{% endfor %}<th scope="col" class="max-sm:hidden">Fixable</th><th scope="col" class="max-sm:hidden">Scanned</th>{% if operator %}<th scope="col"><span class="sr-only">Scan</span></th>{% endif %}</tr></thead>
     <tbody>
       {% for r in rows %}

@@ -6,5 +6,5 @@
 {%- endmacro %}
 
 {% macro severity_count(severity, n) -%}
-{% if n %}<span class="badge badge-soft badge-sm whitespace-nowrap {{ tones.get(severity, 'badge-ghost') }}">{{ n }}<span class="sr-only"> {{ severity }}</span></span>{% else %}<span class="opacity-40">0<span class="sr-only"> {{ severity }}</span></span>{% endif %}
+{% if n %}<span class="badge badge-soft badge-sm whitespace-nowrap {{ tones.get(severity, 'badge-ghost') }}">{{ n }}<span class="sr-only"> {{ severity }}</span></span>{% else %}<span class="opacity-50">0<span class="sr-only"> {{ severity }}</span></span>{% endif %}
 {%- endmacro %}

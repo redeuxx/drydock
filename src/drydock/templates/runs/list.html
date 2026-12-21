@@ -2,7 +2,7 @@
 {% from "_macros.html" import run_status_badge, when %}
 {% block title %}Runs{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Runs</h1>
+<h1 class="mb-4 text-2xl font-semibold">Runs</h1>
 <form method="get" action="/runs" class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Filter runs by status">
   <span class="text-sm opacity-70">Status</span>
   {% for status in statuses %}
@@ -15,14 +15,14 @@
    line (the full text in each cell's title), the job column wraps so its full name and an
    update's versions show. Narrow screens drop the least needed columns. #}
 <div class="overflow-hidden rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-fixed w-full">
+  <table class="table table-sm table-fixed w-full">
     <thead><tr>
       <th scope="col" class="w-16">Run</th>
       <th scope="col">Job</th>
-      <th scope="col" class="w-40 sm:w-52">Status</th>
-      <th scope="col" class="w-24 max-lg:hidden">Triggered by</th>
-      <th scope="col" class="w-47 max-sm:hidden">Created</th>
-      <th scope="col" class="w-47 max-lg:hidden">Finished</th>
+      <th scope="col" class="w-40 sm:w-48">Status</th>
+      <th scope="col" class="w-32 max-lg:hidden">Triggered by</th>
+      <th scope="col" class="w-52 2xl:w-76 max-sm:hidden">Created</th>
+      <th scope="col" class="w-76 max-2xl:hidden">Finished</th>
       <th scope="col" class="w-24 max-md:hidden">Size</th>
     </tr></thead>
     <tbody>
@@ -48,7 +48,7 @@
         <td class="truncate">{{ run_status_badge(run.outcome) }}</td>
         <td class="truncate max-lg:hidden" title="{{ run.triggered_by or '' }}">{{ run.triggered_by or "" }}</td>
         <td class="truncate max-sm:hidden" title="{{ when(run.created_at) }}">{{ run.created_at|stamp(false) }}</td>
-        <td class="truncate max-lg:hidden" title="{{ when(run.finished_at) }}">{{ run.finished_at|stamp(false) }}</td>
+        <td class="truncate max-2xl:hidden" title="{{ when(run.finished_at) }}">{{ run.finished_at|stamp(false) }}</td>
         <td class="truncate max-md:hidden">{{ run.size|filesize }}</td>
       </tr>
       {% else %}

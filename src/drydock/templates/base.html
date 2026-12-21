@@ -1,10 +1,11 @@
 {% from "_macros.html" import job_run_facts, logo -%}
+{% from "_icons.html" import icon -%}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
   <meta name="htmx-config" content='{{ htmx_config|tojson }}'>
   <title>{% block title %}Drydock{% endblock %} | Drydock</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
@@ -16,28 +17,29 @@
 </head>
 {# Logged-in pages: htmx requests carry the CSRF header, and every response (including 4xx
    error pages) is swapped by selecting its #main. Submit buttons are disabled in flight. #}
-<body class="min-h-screen bg-base-200 text-base-content"
+<body class="{% if auth %}shell {% endif %}min-h-dvh bg-base-200 text-base-content"
   {%- if auth %} hx-nonce="{{ csp_nonce }}" hx-headers:inherited='{{ {"X-CSRF-Token": auth.csrf_token}|tojson }}' hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML" hx-disable:inherited="findAll button"{% endif %}>
-  <a href="#main" class="btn btn-sm btn-primary sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
-  <header class="navbar flex-wrap gap-2 border-b border-base-300 bg-base-100 px-4">
-    <div class="flex flex-1 flex-wrap items-center gap-2">
-      <a href="/" class="mr-2 flex items-center gap-2 text-xl font-bold tracking-tight">{{ logo() }}Drydock</a>
-      {% if auth %}
-      {% set current = request.url.path %}
-      {% set logs_menu = [("/runs", "Runs", Role.viewer), ("/logs", "Container logs", Role.admin)] %}
-      {% set docker_menu = [("/containers", "Containers", Role.viewer), ("/stacks", "Stacks", Role.viewer), ("/images", "Images", Role.viewer), ("/updates", "Update policies", Role.operator), ("/security", "Security", Role.viewer)] %}
-      {% set backups_menu = [("/jobs", "Jobs", Role.viewer), ("/backups", "Backups", Role.viewer), ("/restore", "Restore", Role.admin), ("/hooks", "Hooks", Role.admin), ("/hosts", "Hosts", Role.admin), ("/storage", "Storage", Role.admin)] %}
-      {# Drydock-wide pages; the menu under your name holds your own. #}
-      {% set admin_menu = [("/settings", "Settings", Role.admin), ("/users", "Users", Role.superadmin), ("/notifications", "Notification targets", Role.admin), ("/audit", "Audit log", Role.admin)] %}
-      {% macro dropdown(title, items) %}
-      {% set shown = items|selectattr(2, "le", auth.user.role)|list %}
-      {% if shown %}
-      {% set ns = namespace(active=false) %}
-      {% for href, label, minimum in shown %}{% if current == href or current.startswith(href + "/") %}{% set ns.active = true %}{% endif %}{% endfor %}
+  <a href="#main" class="btn btn-sm btn-primary sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50">Skip to content</a>
+  {% if auth %}
+  <header class="shell-header">
+    <button type="button" class="btn btn-ghost btn-sm btn-square xl:hidden" popovertarget="nav-drawer">{{ icon("menu", "size-5") }}<span class="sr-only">Menu</span></button>
+    <a href="/" class="flex flex-1 items-center gap-2 px-1.5 py-1 text-lg font-semibold xl:flex-none">{{ logo("size-6") }}Drydock</a>
+    {% set current = request.url.path %}
+    {% set logs_menu = [("/runs", "Runs", Role.viewer), ("/logs", "Container logs", Role.admin)] %}
+    {% set docker_menu = [("/containers", "Containers", Role.viewer), ("/stacks", "Stacks", Role.viewer), ("/images", "Images", Role.viewer), ("/updates", "Update policies", Role.operator), ("/security", "Security", Role.viewer)] %}
+    {% set backups_menu = [("/jobs", "Jobs", Role.viewer), ("/backups", "Backups", Role.viewer), ("/restore", "Restore", Role.admin), ("/hooks", "Hooks", Role.admin), ("/hosts", "Hosts", Role.admin), ("/storage", "Storage", Role.admin)] %}
+    {# Drydock-wide pages; the menu under your name holds your own. #}
+    {% set admin_menu = [("/settings", "Settings", Role.admin), ("/users", "Users", Role.superadmin), ("/notifications", "Notification targets", Role.admin), ("/audit", "Audit log", Role.admin)] %}
+    {# A group folds away; frontend/app.ts keeps it as it was left, in this browser. #}
+    {% macro group(title, items) %}
+    {% set shown = items|selectattr(2, "le", auth.user.role)|list %}
+    {% if shown %}
+    {% set ns = namespace(active=false) %}
+    {% for href, label, minimum in shown %}{% if current == href or current.startswith(href + "/") %}{% set ns.active = true %}{% endif %}{% endfor %}
           <li>
-            <details data-menu>
+            <details open data-nav-group="{{ title }}">
               <summary{% if ns.active %} class="menu-active"{% endif %}>{{ title }}</summary>
-              <ul class="z-30 w-52 rounded-box bg-base-100 p-2 shadow">
+              <ul class="flex flex-col gap-px">
                 {% for href, label, minimum in shown %}
                 {% set active = current == href or current.startswith(href + "/") %}
                 <li><a href="{{ href }}"{% if active %} class="menu-active" aria-current="page"{% endif %}>{{ label }}</a></li>
@@ -45,28 +47,28 @@
               </ul>
             </details>
           </li>
-      {% endif %}
-      {% endmacro %}
-      <nav aria-label="Main">
-        <ul class="menu menu-horizontal gap-1 p-0">
+    {% endif %}
+    {% endmacro %}
+    <div id="nav-drawer" popover class="nav-drawer">
+      <button type="button" class="btn btn-sm w-full justify-start gap-2 border-base-300 bg-base-100" commandfor="palette" command="show-modal" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">{{ icon("search") }}<span class="opacity-70">Go to&hellip;</span><kbd class="ml-auto text-xs opacity-60">Ctrl K</kbd></button>
+      <nav aria-label="Main" class="side-nav min-h-0 xl:flex-1 xl:overflow-y-auto">
+        <ul class="flex flex-col gap-px">
           <li><a href="/"{% if current == "/" %} class="menu-active" aria-current="page"{% endif %}>Dashboard</a></li>
-          {{ dropdown("Docker", docker_menu) }}
-          {{ dropdown("Backups", backups_menu) }}
           <li><a href="/activity"{% if current == "/activity" %} class="menu-active" aria-current="page"{% endif %}>Activity</a></li>
-          {{ dropdown("Logs", logs_menu) }}
-          {{ dropdown("Admin", admin_menu) }}
+          {{ group("Docker", docker_menu) }}
+          {{ group("Backups", backups_menu) }}
+          {{ group("Logs", logs_menu) }}
+          {{ group("Admin", admin_menu) }}
         </ul>
       </nav>
-      {% endif %}
     </div>
-    {% if auth %}
-    <div class="flex items-center gap-1">
-      <details id="user-menu" class="dropdown dropdown-end" data-menu>
+    <div class="flex items-center gap-1 xl:justify-between xl:border-t xl:border-base-300 xl:pt-2">
+      <details id="user-menu" class="dropdown dropdown-end xl:dropdown-top xl:dropdown-start" data-menu>
         <summary class="btn btn-ghost btn-sm gap-1">
           {{ auth.user.username }}
           <svg aria-hidden="true" class="size-4 opacity-70" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd"/></svg>
         </summary>
-        <ul class="menu dropdown-content z-30 mt-2 w-56 rounded-box bg-base-100 p-2 shadow">
+        <ul class="menu dropdown-content z-30 my-2 w-52 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl">
           <li><a href="/account"{% if current.startswith("/account") %} class="menu-active" aria-current="page"{% endif %}>Account</a></li>
           <li><a href="/about"{% if current == "/about" %} class="menu-active" aria-current="page"{% endif %}>About</a></li>
           <li>
@@ -78,16 +80,16 @@
         </ul>
       </details>
       {% if feed %}
-      <details id="bell" class="dropdown dropdown-end" data-menu>
+      <details id="bell" class="dropdown dropdown-end xl:dropdown-top xl:dropdown-start" data-menu>
         <summary class="btn btn-ghost btn-sm btn-circle" aria-label="Notifications{% if feed.unread %}, {{ feed.unread }} unread{% endif %}">
           <span class="indicator">
             <svg aria-hidden="true" class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"/></svg>
             {% if feed.unread %}<span class="badge badge-xs badge-warning indicator-item">{{ feed.unread if feed.unread <= feed.max else "99+" }}</span>{% endif %}
           </span>
         </summary>
-        <div class="dropdown-content z-30 mt-2 w-80 rounded-box border border-base-300 bg-base-100 shadow">
+        <div class="dropdown-content z-30 my-2 w-88 max-w-[calc(100vw-1.5rem)] rounded-box border border-base-300 bg-base-100 shadow-xl">
           <div class="flex items-center justify-between border-b border-base-300 px-4 py-2">
-            <span class="text-xs font-semibold tracking-wide uppercase opacity-70">Notifications</span>
+            <span class="text-xs font-semibold opacity-70">Notifications</span>
             {% if feed.unread %}
             <form method="post" action="/feed/read" hx-post="/feed/read" hx-nonce="{{ csp_nonce }}">
               <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
@@ -118,14 +120,15 @@
       </details>
       {% endif %}
     </div>
-    {% endif %}
   </header>
-  <div class="mx-auto w-full max-w-5xl px-4 sm:px-6">
+  {% endif %}
+  <div class="min-w-0">
+  <div class="mx-auto w-full max-w-[112rem] px-4 sm:px-6 lg:px-8">
     <div id="client-error" role="alert" class="alert alert-error mt-4" hidden>
       <span data-message></span>
     </div>
   </div>
-  <main id="main" class="mx-auto w-full {% block width %}max-w-5xl{% endblock %} px-4 py-6 sm:px-6">
+  <main id="main" class="mx-auto w-full max-w-[112rem] px-4 py-6 sm:px-6 lg:px-8">
     {% if auth and request.url.path != "/reauth" and request.query_params.get("unfinished") == "1" %}
     <div role="alert" class="alert alert-warning alert-soft mb-4" data-focus-result>
       <span>Your previous action was not completed because drydock needed your password again. Submit it again.</span>
@@ -133,5 +136,17 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
+  </div>
+  {% if auth %}
+  {# Ctrl+K: the sidebar's links by name, and a container search. frontend/app.ts fills the
+     list when it opens. #}
+  <dialog id="palette" class="modal modal-top sm:pt-[12vh]" aria-label="Go to">
+    <div class="modal-box mx-auto w-full max-w-xl rounded-box p-2">
+      <input type="search" class="input w-full" placeholder="Page or container" aria-label="Page or container" autocomplete="off" maxlength="100" autofocus data-palette-search>
+      <ul class="side-nav mt-2 max-h-[50vh] overflow-y-auto" data-palette-list></ul>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+  </dialog>
+  {% endif %}
 </body>
 </html>

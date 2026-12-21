@@ -2,7 +2,7 @@
 {% block title %}Containers on {{ host.name }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-3xl font-bold">Containers on {{ host.name }}</h1>
+  <h1 class="text-2xl font-semibold">Containers on {{ host.name }}</h1>
   {% if auth.user.role >= Role.admin %}<a class="btn btn-outline btn-sm" href="/hosts/{{ host.id }}">Back to the host</a>{% endif %}
 </div>
 {# The host page loads this element alone (hx-select="#inventory"), under its h2. #}
@@ -20,7 +20,7 @@
       <span class="badge badge-soft badge-neutral ml-1">{{ group.containers|length }}</span>
     </{{ heading }}>
     <div class="overflow-x-auto rounded-box border border-base-300">
-      <table class="table table-zebra table-sm">
+      <table class="table table-sm">
         <thead><tr><th scope="col">Container</th><th scope="col">Image</th><th scope="col">State</th><th scope="col">Mounts</th><th scope="col">Networks</th></tr></thead>
         <tbody>
           {% for c in group.containers %}

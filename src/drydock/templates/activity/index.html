@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Activity{% endblock %}
-{% block width %}max-w-screen-2xl{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Activity</h1>
+<h1 class="mb-4 text-2xl font-semibold">Activity</h1>
 {# The filters sit outside #activity, so its polls never touch what is being typed. Their
    fields go with every poll (hx-include), and a change asks for the region at once. A
    filter request replaces an older one, and a poll is dropped while one is under way. #}
@@ -28,7 +27,7 @@
 {% if auth.user.role >= Role.admin %}
 <dialog id="activity-clear" class="modal" aria-labelledby="activity-clear-title">
   <div class="modal-box">
-    <h2 id="activity-clear-title" class="mb-2 text-lg font-bold">Clear the activity record</h2>
+    <h2 id="activity-clear-title" class="mb-2 text-lg font-semibold">Clear the activity record</h2>
     <form method="post" action="/activity/clear" hx-post="/activity/clear" hx-nonce="{{ csp_nonce }}" class="flex flex-col gap-3 text-sm">
       <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
       <p>Deletes the stored container events. Drydock keeps recording new ones. This is in the audit log, and needs your password if you have not entered it in the last 10 minutes.</p>

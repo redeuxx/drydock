@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% from "_macros.html" import host_picker with context %}
 {% block title %}Containers{% endblock %}
-{% block width %}max-w-screen-2xl{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-3xl font-bold">Containers</h1>
+<h1 class="mb-1 text-2xl font-semibold">Containers</h1>
 <p class="mb-4 text-sm opacity-70">Every container drydock can reach, as it last read them (every 10 seconds while a page shows them). Pick a host to see one, or All hosts for every enabled one. Click a row for all of a container{% if auth.user.role >= Role.operator %}, and to switch the tag it follows{% endif %}.</p>
 {% if not hosts %}
 <p class="text-sm opacity-70">No host is set up yet.{% if auth.user.role >= Role.admin %} <a class="link" href="/hosts/new?kind=local">Add the local host</a> or <a class="link" href="/hosts/new?kind=ssh">an SSH host</a>.{% endif %}</p>
 {% else %}
 {# The host picker swaps #main (inherited from <body>): the toolbar's stacks belong to the
    host. #}
+<div class="flex flex-wrap items-center gap-x-4">
 {{ host_picker("/containers", hosts, chosen) }}
 {# The toolbar sits outside #containers, so the table's polls never touch what is being
    typed. Its fields go with every poll (hx-include on #containers), and a change asks for
@@ -32,6 +32,7 @@
   </select>
   <noscript><button type="submit" class="btn btn-sm">Apply</button></noscript>
 </form>
+</div>
 {% if notice %}
 <div role="alert" class="alert {{ 'alert-success' if notice[1] else 'alert-warning' }} alert-soft mb-3 text-sm"><span>{{ notice[0] }}</span></div>
 {% endif %}

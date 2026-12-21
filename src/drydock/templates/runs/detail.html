@@ -5,7 +5,7 @@
 {% set restore = run.kind == "restore" %}
 {% set awaiting = restore and run.status == "awaiting_confirmation" %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold">Run #{{ run.id }}</h1>
+  <h1 class="text-2xl font-semibold">Run #{{ run.id }}</h1>
   {{ run_status_badge(run.outcome) }}
   {% if (active or awaiting) and auth.user.role >= (Role.admin if restore else Role.operator) %}
   {% if awaiting %}{% set question = "Discard this restore? Its verified data is removed." %}
@@ -30,7 +30,10 @@
 {% endif %}
 {{ alerts(errors) }}
 {{ alerts([run.error] if run.error else []) }}
-<section class="card mb-4 bg-base-100 shadow-sm" aria-labelledby="details-heading">
+{# Wide: the facts stay beside the log. #}
+<div class="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+<div class="flex min-w-0 flex-col gap-4">
+<section class="card bg-base-100" aria-labelledby="details-heading">
   <div class="card-body">
     <h2 id="details-heading" class="card-title">Details</h2>
     <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -63,7 +66,7 @@
   </div>
 </section>
 {% if siblings|length > 1 %}
-<section class="card mb-4 bg-base-100 shadow-sm" aria-labelledby="targets-heading">
+<section class="card bg-base-100" aria-labelledby="targets-heading">
   <div class="card-body">
     <h2 id="targets-heading" class="card-title">All targets of this job run</h2>
     <div class="overflow-x-auto">
@@ -85,11 +88,13 @@
   </div>
 </section>
 {% endif %}
-<section class="card bg-base-100 shadow-sm" aria-labelledby="log-heading">
+</div>
+<section class="card bg-base-100" aria-labelledby="log-heading">
   <div class="card-body">
     <h2 id="log-heading" class="card-title">Log{% if active %} <span class="text-sm font-normal opacity-70">(updates every 2 seconds)</span>{% endif %}</h2>
     {% if truncated %}<p class="text-sm opacity-70">The log is longer than a megabyte; only its last megabyte is shown.</p>{% endif %}
-    <pre id="run-log" role="log" class="max-h-[32rem] overflow-auto rounded-box bg-base-200 p-3 text-xs whitespace-pre-wrap break-all" tabindex="0" aria-labelledby="log-heading">{{ log_text|logtimes }}{% if active %}{{ log_poller(run.id, offset, csp_nonce) }}{% endif %}</pre>
+    <pre id="run-log" role="log" class="max-h-[max(32rem,70vh)] overflow-auto rounded-box bg-base-200 p-3 text-xs whitespace-pre-wrap break-all" tabindex="0" aria-labelledby="log-heading">{{ log_text|logtimes }}{% if active %}{{ log_poller(run.id, offset, csp_nonce) }}{% endif %}</pre>
   </div>
 </section>
+</div>
 {% endblock %}

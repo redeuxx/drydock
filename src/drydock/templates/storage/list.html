@@ -2,12 +2,12 @@
 {% block title %}Storage{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-3xl font-bold">Storage</h1>
+  <h1 class="text-2xl font-semibold">Storage</h1>
   <a href="/storage/new" class="btn btn-primary btn-sm">Add storage</a>
 </div>
 <p class="mb-4 opacity-70">Archives are written to local directories mounted into the drydock container. Remote storage (SFTP, SMB, WebDAV, Google Drive) can be set up by a superadmin. Backups to and restores from all of them work.</p>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra">
+  <table class="table">
     <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Location</th><th scope="col">Status</th></tr></thead>
     <tbody>
       {% for target, where, google in rows %}

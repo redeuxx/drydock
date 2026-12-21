@@ -2,7 +2,6 @@
 {% from "status/_host_bar.html" import host_bar %}
 {% from "_icons.html" import icon %}
 {% block title %}Logs{% endblock %}
-{% block width %}max-w-screen-2xl{% endblock %}
 {% macro poller(ids) -%}
 {# The first request reads the last lines; each answer brings the next poller. #}
 <span data-log-poller hx-get="/logs/lines?{{ {'host': chosen.id, 'tail': tail, 'c': ids}|query }}" hx-trigger="load, every 2s" hx-target="this" hx-select="#log-chunk" hx-swap="outerHTML strip:true ignoreTitle:true" hx-sync="this:drop" hx-nonce="{{ csp_nonce }}">Loading&hellip;</span>
@@ -14,7 +13,7 @@
 {% block content %}
 {% set dots = {"running": "bg-success", "paused": "bg-warning", "restarting": "bg-warning", "dead": "bg-error", "created": "bg-info"} %}
 {% set ids = selected|map(attribute=0)|list %}
-<h1 class="mb-4 text-3xl font-bold">Logs</h1>
+<h1 class="mb-4 text-2xl font-semibold">Logs</h1>
 {% if not hosts %}
 <p class="text-sm opacity-70">No host is set up yet. <a class="link" href="/hosts/new?kind=local">Add the local host</a> or <a class="link" href="/hosts/new?kind=ssh">an SSH host</a>.</p>
 {% else %}
@@ -63,7 +62,7 @@
       {% endfor %}
     </ul>
     {% if stacks %}
-    <h2 class="mt-4 mb-1 text-xs font-semibold tracking-wide uppercase opacity-70">Whole stacks</h2>
+    <h2 class="mt-4 mb-1 text-xs font-semibold opacity-70">Whole stacks</h2>
     <ul class="flex flex-col gap-0.5 text-sm">
       {% for name, members, size in stacks %}
       <li><a class="block truncate rounded px-2 py-1 hover:bg-base-300" href="/logs?{{ {'host': chosen.id, 'c': members, 'mode': 'grouped', 'tail': tail}|query }}" title="{{ name }}">{{ name }} <span class="opacity-60">({% if size > members|length %}first {{ members|length }} of {{ size }}{% else %}{{ size }}{% endif %})</span></a></li>

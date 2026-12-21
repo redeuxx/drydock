@@ -2,9 +2,9 @@
 {% from "_macros.html" import submit %}
 {% block title %}Confirm your drydock password{% endblock %}
 {% block content %}
-<section class="card mx-auto max-w-sm bg-base-100 shadow-sm">
+<section class="card mx-auto max-w-sm bg-base-100">
   <div class="card-body">
-    <h1 class="card-title text-2xl">Confirm your drydock password</h1>
+    <h1 class="card-title">Confirm your drydock password</h1>
     {% if interrupted %}
     <p>The action was not completed. This action needs the password you sign in to drydock with, entered in the last 10 minutes. It is not the password of a host or a storage server. After confirming, submit the action again.</p>
     {% else %}

@@ -2,13 +2,13 @@
 {% from "_macros.html" import alerts, passphrase_field, submit, when %}
 {% block title %}Archives in {{ target.name }}{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold break-all">Archives in {{ target.name }}</h1>
+<h1 class="mb-4 text-2xl font-semibold break-all">Archives in {{ target.name }}</h1>
 <p class="mb-4"><a class="link" href="/restore">Back to Restore</a></p>
 {{ alerts([error] if error else []) }}
 <p class="mb-4 opacity-70">Read from the storage itself, newest first. What an archive holds is read from its first bytes and is not verified until you choose it; an encrypted archive shows only its name, size and time.{% if target.kind != "local" %} Choosing one downloads it whole into drydock's staging directory first, which needs as much free space as the archive is large.{% endif %}</p>
 {% if rows and (page > 1 or more) %}<p class="mb-4 text-sm">Showing archives {{ first + 1 }} to {{ first + rows|length }} of {{ total }}, newest first.</p>{% endif %}
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm">
+  <table class="table table-sm">
     <thead><tr><th scope="col">Created</th><th scope="col">Archive</th><th scope="col">Contents (unverified preview)</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
     <tbody>
       {% for obj, created, preview in rows %}

@@ -4,13 +4,14 @@
 {% block title %}Edit job {{ job.name }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold break-all">Edit job {{ job.name }}</h1>
+  <h1 class="text-2xl font-semibold break-all">Edit job {{ job.name }}</h1>
   <a href="/jobs/{{ job.id }}" class="btn btn-ghost ml-auto">Back to the job</a>
 </div>
 {{ alerts([error] if error else []) }}
-<div class="grid gap-4">
+{# Wide: the form, with what else can be done to the job beside it. #}
+<div class="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
   {% if auth.user.role >= Role.admin %}
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="edit-heading">
+  <section class="card bg-base-100" aria-labelledby="edit-heading">
     <div class="card-body">
       <h2 id="edit-heading" class="card-title">Edit job</h2>
       {{ alerts(errors) }}
@@ -28,8 +29,9 @@
   </section>
   {% endif %}
 
+  <div class="flex min-w-0 flex-col gap-4">
   {% if auth.user.role >= Role.superadmin %}
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="passphrase-heading">
+  <section class="card bg-base-100" aria-labelledby="passphrase-heading">
     <div class="card-body">
       <h2 id="passphrase-heading" class="card-title">Archive passphrase</h2>
       <p class="text-sm">Encrypted archives of this job decrypt outside drydock with <code>age -d</code> and this passphrase. It is derived from the secret key and the job ID (each further container or stack has an ID and passphrase of its own), so it is never stored. Revealing it needs your password from the last 10 minutes and is recorded in the audit log.</p>
@@ -60,7 +62,7 @@
   {% endif %}
 
   {% if auth.user.role >= Role.admin %}
-  <section class="card border border-error/40 bg-base-100 shadow-sm" aria-labelledby="danger-heading">
+  <section class="card border border-error/40 bg-base-100" aria-labelledby="danger-heading">
     <div class="card-body">
       <h2 id="danger-heading" class="card-title">Delete job</h2>
       <p class="text-sm">Its runs and catalog entries stay. Archives already stored are not deleted, and the secret key still decrypts them.</p>
@@ -71,5 +73,6 @@
     </div>
   </section>
   {% endif %}
+  </div>
 </div>
 {% endblock %}

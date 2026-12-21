@@ -252,7 +252,37 @@ for (const target of PAGES) {
   const status = response?.status() ?? 0;
   const expected = target === "/does-not-exist" ? 404 : 200;
   check(status === expected, `GET ${target} renders (${status})`);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(over <= 0, `${target} fits a 390px window (${over}px over)`);
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
+
+// THE TYPEFACE, THE DRAWER, AND GO TO (CTRL+K)
+
+await page.goto("/");
+check(
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some((font) => font.family.includes("Hyperlegible Next") && font.status === "loaded");
+  }),
+  "the vendored typeface loads",
+);
+await page.keyboard.press("Control+k");
+await page.keyboard.type("backups job");
+await Promise.all([page.waitForURL(`${BASE}/jobs`), page.keyboard.press("Enter")]);
+check(true, "Ctrl+K opens a page by its name and group");
+await page.keyboard.press("Control+k");
+await page.fill("[data-palette-search]", "<b>&x=1");
+check((await page.locator("[data-palette-list] b").count()) === 0, "text typed in the palette is never markup");
+await Promise.all([page.waitForURL(/\/containers\?q=/), page.keyboard.press("Enter")]);
+check(new URL(page.url()).searchParams.get("q") === "<b>&x=1", "the palette searches the containers for the text");
+await page.setViewportSize({ width: 390, height: 800 });
+check(!(await page.locator("#nav-drawer").isVisible()), "the navigation is folded away on a phone");
+await page.getByRole("button", { name: "Menu" }).click();
+await Promise.all([page.waitForURL(`${BASE}/runs`), page.click("#nav-drawer a[href='/runs']")]);
+check(true, "the drawer's links work");
+await page.setViewportSize({ width: 1280, height: 800 });
 
 // THE RUNS AND AUDIT TABLES FIT THE PAGE, AND AN AUDIT ROW OPENS ITS DIALOG
 

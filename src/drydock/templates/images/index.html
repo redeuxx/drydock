@@ -2,7 +2,7 @@
 {% from "_macros.html" import busy_note, check_updates, host_picker, pager with context %}
 {% block title %}Images{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-3xl font-bold">Images</h1>
+<h1 class="mb-1 text-2xl font-semibold">Images</h1>
 <p class="mb-4 text-sm opacity-70">The images on each host and the containers that use them, read from Docker when the page opens. Images pile up as updates leave old versions behind{% if auth.user.role >= Role.admin %}: Prune images clears the ones nothing uses{% endif %}.</p>
 {% set admin = auth.user.role >= Role.admin %}
 {% set operator = auth.user.role >= Role.operator %}
@@ -37,7 +37,7 @@
 {% set where = chosen.name if chosen else "every enabled host" %}
 <dialog id="prune" class="modal" aria-labelledby="prune-title">
   <div class="modal-box">
-    <h2 id="prune-title" class="mb-2 text-lg font-bold break-all">Prune images on {{ where }}</h2>
+    <h2 id="prune-title" class="mb-2 text-lg font-semibold break-all">Prune images on {{ where }}</h2>
     <p class="mb-2 text-sm break-words"><span class="font-semibold">Untagged</span> removes the untagged images no container uses, as pulls and builds leave them behind.</p>
     <p class="text-sm break-words"><span class="font-semibold">Every unused</span> also removes tagged images that no container, running or stopped, uses. Images from a registry are pulled again when needed, drydock's helper image among them; images built on the host or loaded from an archive (a restore loads them) are gone for good. This cannot be undone. Refused while a backup, restore or update runs.</p>
     {{ busy_note("A prune can take minutes on a host with many images.", "prune-busy") }}
@@ -56,7 +56,7 @@
 </dialog>
 {% endif %}
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm">
+  <table class="table table-sm">
     <thead><tr><th scope="col">Tags</th>{% if not chosen %}<th scope="col">Host</th>{% endif %}<th scope="col" class="max-md:hidden">ID</th><th scope="col">Size</th><th scope="col" class="max-sm:hidden">Created</th><th scope="col">Used by</th>{% if admin %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
     <tbody>
       {% for i in images %}
@@ -65,15 +65,15 @@
         <td class="break-all">{% for t in i.tags %}{{ t }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="opacity-50">untagged</span>{% endfor %}{% if i.newer %} <span class="badge badge-soft badge-info badge-sm whitespace-nowrap">newer image</span>{% endif %}</td>
         {% if not chosen %}<td>{{ i.host.name }}</td>{% endif %}
         <td class="font-mono text-xs max-md:hidden">{{ i.id[7:19] }}</td>
-        <td>{{ i.size|filesize or "0 bytes" }}</td>
-        <td class="max-sm:hidden">{{ i.created|stamp(False) }}</td>
+        <td class="whitespace-nowrap">{{ i.size|filesize or "0 bytes" }}</td>
+        <td class="whitespace-nowrap max-sm:hidden">{{ i.created|stamp(False) }}</td>
         <td class="break-all">{{ i.users|join(", ") if i.users else "" }}</td>
         {% if admin %}
         <td>{% if not i.users %}
           <button type="button" class="btn btn-ghost btn-xs" commandfor="img-{{ loop.index }}" command="show-modal" aria-haspopup="dialog">Remove<span class="sr-only"> {{ label }}</span></button>
           <dialog id="img-{{ loop.index }}" class="modal" aria-labelledby="img-{{ loop.index }}-title">
             <div class="modal-box">
-              <h2 id="img-{{ loop.index }}-title" class="mb-2 text-lg font-bold break-all">Remove {{ label }}{% if not chosen %} from {{ i.host.name }}{% endif %}</h2>
+              <h2 id="img-{{ loop.index }}-title" class="mb-2 text-lg font-semibold break-all">Remove {{ label }}{% if not chosen %} from {{ i.host.name }}{% endif %}</h2>
               <p class="text-sm break-words">Remove this image{% if i.tags|length > 1 %} and all {{ i.tags|length }} of its tags{% endif %}? Pulling it again brings it back.</p>
               {{ busy_note() }}
               <div class="modal-action">

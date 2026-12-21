@@ -2,7 +2,7 @@
 {% from "_macros.html" import alerts, when %}
 {% block title %}Backups{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Backups</h1>
+<h1 class="mb-4 text-2xl font-semibold">Backups</h1>
 <p class="mb-4 opacity-70">Archives drydock has stored. Each one is signed with the secret key; encrypted archives need the job's passphrase.{% if auth.user.role >= Role.admin %} A downloaded archive can be restored by uploading it on the restore page, here or in another drydock (an encrypted one there with its passphrase).{% endif %}</p>
 {{ alerts([error] if error else []) }}
 <form id="backups-filter" method="get" action="/backups" role="search" class="mb-3 flex flex-wrap items-center gap-2"
@@ -20,7 +20,7 @@
 </form>
 <div id="backups">
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm">
+  <table class="table table-sm">
     <thead><tr><th scope="col">Created</th><th scope="col">Job</th><th scope="col">Storage</th><th scope="col">Archive</th><th scope="col">Size</th><th scope="col">Protection</th>{% if auth.user.role >= Role.admin %}<th scope="col"><span class="sr-only">Download</span></th>{% endif %}</tr></thead>
     <tbody>
       {% for backup in backups %}

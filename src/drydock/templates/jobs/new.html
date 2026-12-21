@@ -3,9 +3,9 @@
 {% from "jobs/_fields.html" import job_fields with context %}
 {% block title %}Add job{% endblock %}
 {% block content %}
-<section class="card mx-auto max-w-xl bg-base-100 shadow-sm">
+<section class="card max-w-3xl bg-base-100">
   <div class="card-body">
-    <h1 class="card-title text-2xl">Add job</h1>
+    <h1 class="card-title">Add job</h1>
     {{ alerts(errors) }}
     {% if not hosts or not targets %}
     <div role="status" class="alert alert-info alert-soft"><span>A job needs a <a class="link" href="/hosts">host</a> and a <a class="link" href="/storage">storage target</a>. Add them first.</span></div>

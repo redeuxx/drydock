@@ -17,10 +17,10 @@
   {%- if live %} data-poller="Activity" hx-get="/activity" hx-include="#activity-filter" hx-trigger="every 5s" hx-target="this" hx-select="#activity" hx-swap="outerHTML ignoreTitle:true" hx-sync="#activity-filter:drop" hx-nonce="{{ csp_nonce }}"{% endif %}>
 <p class="mb-2 text-sm opacity-70">{% if rows %}{{ first }} to {{ first + rows|length - 1 }} of {{ "{:,}".format(total) }}{% else %}Nothing{% endif %}{% if live %} &middot; updates every 5 seconds{% endif %}</p>
 <div class="overflow-hidden rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm table-fixed w-full">
+  <table class="table table-sm table-fixed w-full">
     <thead>
       <tr>
-        <th scope="col" class="w-52">Time</th>
+        <th scope="col" class="w-52 2xl:w-80">Time</th>
         <th scope="col" class="w-32 max-md:hidden">Host</th>
         <th scope="col" class="w-36">Action</th>
         <th scope="col">Container or job</th>
@@ -62,7 +62,7 @@
 {% set e = row.event %}
 <dialog id="event-{{ e.id }}" class="modal" aria-labelledby="event-{{ e.id }}-title">
   <div class="modal-box">
-    <h2 id="event-{{ e.id }}-title" class="mb-3 text-lg font-bold">{{ action_of(e) }}</h2>
+    <h2 id="event-{{ e.id }}-title" class="mb-3 text-lg font-semibold">{{ action_of(e) }}</h2>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt class="font-semibold">Time</dt><dd>{{ e.when|stamp }}<br><span class="font-mono text-xs opacity-70">{{ e.time_ns }} ns</span></dd>
       <dt class="font-semibold">Host</dt><dd class="break-all">{{ host_names.get(e.host_id, "") }}</dd>

@@ -2,9 +2,9 @@
 {% from "_macros.html" import submit %}
 {% block title %}Add user{% endblock %}
 {% block content %}
-<section class="card mx-auto max-w-md bg-base-100 shadow-sm">
+<section class="card max-w-xl bg-base-100">
   <div class="card-body">
-    <h1 class="card-title text-2xl">Add user</h1>
+    <h1 class="card-title">Add user</h1>
     {% include "_errors.html" %}
     <form method="post" action="/users" hx-post="/users" hx-nonce="{{ csp_nonce }}" class="flex flex-col gap-2">
       <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">

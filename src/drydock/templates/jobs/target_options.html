@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Containers and projects{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Containers and projects{% if host %} on {{ host.name }}{% endif %}</h1>
+<h1 class="mb-4 text-2xl font-semibold">Containers and projects{% if host %} on {{ host.name }}{% endif %}</h1>
 {# The job form loads this element alone (hx-select="#target-options") as the host and the
    kind of target change; the datalist feeds the target field's suggestions. #}
 <div id="target-options">

@@ -4,10 +4,10 @@
 {% block title %}{% if policy %}Edit update policy {{ policy.name }}{% else %}New update policy{% endif %}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold break-all">{% if policy %}Edit update policy {{ policy.name }}{% else %}New update policy{% endif %}</h1>
+  <h1 class="text-2xl font-semibold break-all">{% if policy %}Edit update policy {{ policy.name }}{% else %}New update policy{% endif %}</h1>
   <a href="/updates" class="btn btn-ghost ml-auto">Back to the policies</a>
 </div>
-<section class="card bg-base-100 shadow-sm">
+<section class="card max-w-3xl bg-base-100">
   <div class="card-body">
     {{ alerts(errors) }}
     <p class="text-sm opacity-70">On its schedule, drydock updates the container, or every container of the stack that has a newer image, as docs/updates.md describes: it is put back if the new one does not stay up or become healthy. A tag like <code>latest</code> can move to a new major version: pin minor version tags for what matters.</p>

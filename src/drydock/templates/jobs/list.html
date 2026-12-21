@@ -3,11 +3,11 @@
 {% block title %}Jobs{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-3xl font-bold">Jobs</h1>
+  <h1 class="text-2xl font-semibold">Jobs</h1>
   {% if auth.user.role >= Role.admin %}<a href="/jobs/new" class="btn btn-primary btn-sm">Add job</a>{% endif %}
 </div>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra">
+  <table class="table table-sm">
     <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Target</th><th scope="col">Scope</th><th scope="col">Storage</th><th scope="col">Last run</th>{% if auth.user.role >= Role.operator %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
     <tbody>
       {% for job, host_name, storage_name, last in rows %}

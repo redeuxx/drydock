@@ -1,7 +1,9 @@
 {% from "_macros.html" import host_status_badge %}
 {% from "_icons.html" import icon %}
 {% from "_spark.html" import sparkline %}
-{# One card per host, from what the status collector last read (hosts/status.py); nothing
+{# The cards share the width; each lays its parts side by side when it is wide enough
+   itself (container queries), so one host fills the page as well as six do.
+   One card per host, from what the status collector last read (hosts/status.py); nothing
    here calls Docker. The grid refreshes itself (data-poller, frontend/app.ts) by swapping
    in #host-status from /status/hosts. Not aria-live: a screen reader would announce every
    refresh. #}
@@ -19,14 +21,14 @@
     <span class="flex items-center gap-1 opacity-70">{{ icon(symbol, "size-3.5") }}{{ label }}</span>
     <span class="font-semibold">{% if percent is none %}<span class="opacity-70">n/a</span>{% else %}{{ "%.1f"|format(percent) }}%{% endif %}{% if detail %} <span class="font-normal opacity-70">({{ detail }})</span>{% endif %}</span>
   </div>
-  {% set tone = "progress-success" if percent is none or percent < 70 else "progress-warning" if percent < 90 else "progress-error" %}
+  {% set tone = "opacity-60" if percent is none or percent < 70 else "progress-warning" if percent < 90 else "progress-error" %}
   <progress class="progress {{ tone }} h-1.5" max="100" value="{{ "%.1f"|format(percent or 0) }}" aria-label="{{ label }}"></progress>
 </div>
 {%- endmacro %}
-<div id="host-status" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+<div id="host-status" class="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))]"
   {%- if environments %} data-poller="Live status" hx-get="/status/hosts" hx-trigger="every 10s" hx-target="this" hx-select="#host-status" hx-swap="outerHTML ignoreTitle:true" hx-nonce="{{ csp_nonce }}"{% endif %}>
   {% for host, state, snap, where in environments %}
-  <article class="card border border-base-300 bg-base-100 shadow-sm{% if not host.enabled %} opacity-60{% endif %}" aria-labelledby="env-{{ host.id }}">
+  <article class="@container card bg-base-100{% if not host.enabled %} opacity-60{% endif %}" aria-labelledby="env-{{ host.id }}">
     <div class="card-body gap-3 p-4">
       <div class="flex items-start gap-3">
         <span class="rounded-box bg-base-200 p-2" title="{{ 'Local host' if host.kind == 'local' else 'SSH host' }}">{{ icon("server" if host.kind == "local" else "globe", "size-5") }}</span>
@@ -47,10 +49,12 @@
       {% endif %}
       {% else %}
       {% set states, health = snap.states, snap.health %}
+      <div class="grid gap-x-10 gap-y-3 @5xl:grid-cols-3">
+      <div class="flex flex-col gap-3">
       <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-label="Containers by state">
         {% for key, label, symbol, tone in counters %}
         {% set count = health["unhealthy"] if key == "unhealthy" else states["exited"] + states["dead"] if key == "exited" else states[key] %}
-        <li><a class="flex items-center gap-1 rounded hover:underline {{ tone if count else 'opacity-40' }}" href="/containers?host={{ host.id }}&amp;status={{ key }}" title="{{ label }}">{{ icon(symbol) }}<span class="font-semibold">{{ count }}</span><span class="sr-only">{{ label }}</span></a></li>
+        <li><a class="flex items-center gap-1 rounded hover:underline {{ tone if count else 'opacity-50' }}" href="/containers?host={{ host.id }}&amp;status={{ key }}" title="{{ label }}">{{ icon(symbol) }}<span class="font-semibold">{{ count }}</span><span class="sr-only">{{ label }}</span></a></li>
         {% endfor %}
         <li class="ml-auto"><a class="hover:underline" href="/containers?host={{ host.id }}"><span class="opacity-70">Total</span> <span class="font-semibold">{{ snap.containers|length }}</span></a></li>
       </ul>
@@ -58,16 +62,23 @@
       {% if sick %}
       <div class="alert alert-error alert-soft px-3 py-2 text-sm">{{ icon("triangle-alert") }}<a class="hover:underline" href="/containers?host={{ host.id }}&amp;status=unhealthy">{{ sick|length }} unhealthy: {{ sick[:5]|join(", ") }}{% if sick|length > 5 %} and {{ sick|length - 5 }} more{% endif %}</a></div>
       {% elif states["running"] %}
-      <div class="alert alert-success alert-soft px-3 py-2 text-sm">{{ icon("circle-check") }}<span>No unhealthy containers</span></div>
+      <p class="flex items-center gap-2 text-sm"><span class="text-success">{{ icon("circle-check") }}</span>No unhealthy containers</p>
       {% endif %}
+      </div>
       {% set hist = histories[host.id] %}
+      <div class="grid content-start gap-x-6 gap-y-3 @md:grid-cols-2">
+      <div class="flex flex-col gap-2">
       {{ meter("CPU", "cpu", snap.cpu_percent, (snap.ncpu ~ " cores") if snap.ncpu else "") }}
       {{ sparkline(hist.cpu, 100) }}
+      </div>
+      <div class="flex flex-col gap-2">
       {# Used is what the containers use (docker stats); the daemon reports no host-wide figure. #}
       {{ meter("Memory", "memory-stick", snap.mem_percent, (snap.mem_bytes|filesize or "0 bytes") ~ (" / " ~ snap.mem_total|filesize if snap.mem_total else "")) }}
       {{ sparkline(hist.memory, 100) }}
+      </div>
+      </div>
       {% set stacks_running, stacks_partial, stacks_stopped = snap.stacks %}
-      <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+      <dl class="grid grid-cols-2 content-start gap-x-6 gap-y-1 text-sm">
         <div class="flex justify-between"><dt class="flex items-center gap-1 opacity-70">{{ icon("image", "size-3.5") }}Images</dt><dd class="font-semibold">{{ snap.images }}</dd></div>
         <div class="flex justify-between"><dt class="flex items-center gap-1 opacity-70">{{ icon("layers", "size-3.5") }}Stacks</dt><dd class="font-semibold" title="{{ stacks_running }} running, {{ stacks_partial }} partly running, {{ stacks_stopped }} stopped">{{ stacks_running + stacks_partial + stacks_stopped }} <span class="font-normal"><span class="text-success">{{ stacks_running }}</span>/<span class="text-warning">{{ stacks_partial }}</span>/<span class="opacity-70">{{ stacks_stopped }}</span></span></dd></div>
         <div class="flex justify-between"><dt class="flex items-center gap-1 opacity-70">{{ icon("hard-drive", "size-3.5") }}Volumes</dt><dd class="font-semibold">{{ snap.volumes }}</dd></div>
@@ -80,6 +91,7 @@
         {% set today, total = event_counts.get(host.id, (0, 0)) %}
         <div class="col-span-2 flex justify-between"><dt class="flex items-center gap-1 opacity-70">{{ icon("activity", "size-3.5") }}Container events</dt><dd><a class="hover:underline" href="/activity?host={{ host.id }}&amp;range=all"><span class="font-semibold">{{ today }}</span> <span class="opacity-70">today,</span> <span class="font-semibold">{{ total }}</span> <span class="opacity-70">stored</span></a></dd></div>
       </dl>
+      </div>
       {% if snap.error %}
       <div class="alert alert-warning alert-soft px-3 py-2 text-sm"><span>Stale since {{ snap.stale_since|ago }}: {{ snap.error }}</span></div>
       {% endif %}

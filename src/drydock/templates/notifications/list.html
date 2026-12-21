@@ -2,12 +2,12 @@
 {% block title %}Notifications{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-3xl font-bold">Notifications</h1>
+  <h1 class="text-2xl font-semibold">Notifications</h1>
   {% if auth.user.role >= Role.superadmin %}<a href="/notifications/new" class="btn btn-primary btn-sm">Add target</a>{% endif %}
 </div>
 <p class="mb-4 opacity-70">Targets get a message when a job's run ends. Admins attach them to jobs on the job page; only superadmins add, change or delete targets.</p>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra">
+  <table class="table">
     <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Jobs</th><th scope="col">Status</th></tr></thead>
     <tbody>
       {% for target, jobs in rows %}

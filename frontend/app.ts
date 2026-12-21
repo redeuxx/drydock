@@ -258,6 +258,122 @@ document.addEventListener("click", (event) => {
   }
 });
 
+// NAVIGATION GROUPS
+//
+// The sidebar's groups (details[data-nav-group]) stay folded or open as they were left, in
+// this browser. A convenience only: storage may be unavailable.
+
+const NAV_KEY = "drydock.nav.closed";
+
+function navGroups(): HTMLDetailsElement[] {
+  return [...document.querySelectorAll<HTMLDetailsElement>("details[data-nav-group]")];
+}
+
+try {
+  const closed = (localStorage.getItem(NAV_KEY) ?? "").split(",");
+  for (const group of navGroups()) group.open = !closed.includes(group.dataset.navGroup ?? "");
+} catch {
+  // storage blocked
+}
+
+// toggle does not bubble: listen in the capture phase.
+document.addEventListener(
+  "toggle",
+  (event) => {
+    if (!(event.target instanceof HTMLDetailsElement) || !event.target.hasAttribute("data-nav-group")) return;
+    const closed = navGroups().filter((group) => !group.open);
+    try {
+      localStorage.setItem(NAV_KEY, closed.map((group) => group.dataset.navGroup).join(","));
+    } catch {
+      // storage blocked
+    }
+  },
+  true,
+);
+
+// GO TO (CTRL+K)
+//
+// The palette lists the sidebar's links whose name or group holds every word typed, then a
+// search of the containers for the text. Enter opens the first; the arrow keys move
+// between them. Entries are made from text nodes, never markup.
+
+function palette(): HTMLDialogElement | null {
+  return document.querySelector<HTMLDialogElement>("dialog#palette");
+}
+
+function paletteEntry(href: string, label: string, hint: string): HTMLLIElement {
+  const link = document.createElement("a");
+  link.href = href;
+  link.append(label);
+  if (hint) {
+    const note = document.createElement("span");
+    note.className = "ml-auto text-xs opacity-60";
+    note.append(hint);
+    link.append(note);
+  }
+  const item = document.createElement("li");
+  item.append(link);
+  return item;
+}
+
+function fillPalette(): void {
+  const typed = palette()?.querySelector<HTMLInputElement>("[data-palette-search]")?.value.trim() ?? "";
+  const words = typed.toLowerCase().split(/\s+/);
+  const entries: HTMLLIElement[] = [];
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("nav[aria-label=Main] a")) {
+    const label = link.textContent ?? "";
+    const group = link.closest<HTMLElement>("[data-nav-group]")?.dataset.navGroup ?? "";
+    const text = `${group} ${label}`.toLowerCase();
+    if (words.every((word) => text.includes(word))) entries.push(paletteEntry(link.href, label, group));
+  }
+  if (typed) {
+    entries.push(paletteEntry(`/containers?q=${encodeURIComponent(typed)}`, `Search containers for \u201c${typed}\u201d`, ""));
+  }
+  palette()?.querySelector("[data-palette-list]")?.replaceChildren(...entries);
+}
+
+document.addEventListener("keydown", (event) => {
+  const dialog = palette();
+  if (!dialog) return;
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if (dialog.open) dialog.close();
+    else if (!document.querySelector("dialog[open]")) dialog.showModal();
+    return;
+  }
+  if (!dialog.open || event.isComposing) return;
+  const links = [...dialog.querySelectorAll<HTMLAnchorElement>("[data-palette-list] a")];
+  const search = dialog.querySelector<HTMLInputElement>("[data-palette-search]");
+  if (event.key === "Enter" && event.target === search) {
+    event.preventDefault();
+    links[0]?.click();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const stops = [search, ...links];
+    const at = stops.findIndex((stop) => stop === document.activeElement);
+    stops[(at + (event.key === "ArrowDown" ? 1 : -1) + stops.length) % stops.length]?.focus();
+  }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-palette-search")) fillPalette();
+});
+
+// However it was opened, it starts empty, with every page listed. The drawer that holds its
+// button on a small screen closes.
+document.addEventListener(
+  "toggle",
+  (event) => {
+    if (event.target !== palette() || !palette()?.open) return;
+    const search = palette()?.querySelector<HTMLInputElement>("[data-palette-search]");
+    if (search) search.value = "";
+    fillPalette();
+    const drawer = document.getElementById("nav-drawer");
+    if (drawer?.matches(":popover-open")) drawer.hidePopover();
+  },
+  true,
+);
+
 // TOASTS
 //
 // A toast (data-toast, such as the settings page's after a save) floats over the page's

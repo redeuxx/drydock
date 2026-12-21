@@ -3,9 +3,9 @@
 {% from "storage/_fields.html" import storage_fields, remote_fields with context %}
 {% block title %}Add storage{% endblock %}
 {% block content %}
-<section class="card mx-auto max-w-xl bg-base-100 shadow-sm">
+<section class="card max-w-3xl bg-base-100">
   <div class="card-body">
-    <h1 class="card-title text-2xl">Add storage</h1>
+    <h1 class="card-title">Add storage</h1>
     <nav class="flex flex-wrap gap-1" aria-label="Kind of storage">
       {% for value, label in kind_labels.items() if value == "local" or auth.user.role >= Role.superadmin %}
       <a class="btn btn-sm {{ 'btn-primary' if value == kind else 'btn-ghost' }}" href="/storage/new{{ '' if value == 'local' else '?type=' ~ value }}"{% if value == kind %} aria-current="page"{% endif %}>{{ label }}</a>

@@ -9,8 +9,326 @@
 /* Components that embed data: URLs (masks, noise, tooltip arrows) are excluded, because
    the CSP has no img-src data: and they would raise securitypolicyviolation events. */
 @plugin "daisyui" {
-  themes: light --default, dark --prefersdark;
+  themes: false;
   exclude: chat, loading, mask, mockup, tooltip, svg;
+}
+
+/* THEME
+   Dark only. Warm neutral greys, light from the page (200) to the cards (100) to the lines
+   (300). Buttons and links are neutral, so a colour on a page always reports a state. */
+@plugin "daisyui/theme" {
+  name: "drydock";
+  default: true;
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: oklch(0.222 0.004 75);
+  --color-base-200: oklch(0.182 0.004 75);
+  --color-base-300: oklch(0.312 0.005 75);
+  --color-base-content: oklch(0.94 0.005 80);
+  --color-primary: oklch(0.93 0.006 80);
+  --color-primary-content: oklch(0.2 0.004 75);
+  --color-secondary: oklch(0.78 0.11 305);
+  --color-secondary-content: oklch(0.2 0.03 305);
+  --color-accent: oklch(0.8 0.1 190);
+  --color-accent-content: oklch(0.2 0.03 190);
+  --color-neutral: oklch(0.29 0.005 75);
+  --color-neutral-content: oklch(0.94 0.005 80);
+  --color-info: oklch(0.78 0.1 240);
+  --color-info-content: oklch(0.2 0.03 240);
+  --color-success: oklch(0.79 0.13 155);
+  --color-success-content: oklch(0.2 0.03 155);
+  --color-warning: oklch(0.82 0.14 80);
+  --color-warning-content: oklch(0.22 0.04 80);
+  --color-error: oklch(0.73 0.15 24);
+  --color-error-content: oklch(0.2 0.04 24);
+  --radius-selector: 0.375rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* TYPE
+   Atkinson Hyperlegible, by the Braille Institute, keeps 0 and O, and 1, l, and I, apart,
+   which image digests, versions, and ports need. Files from tools/vendor.ts. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/static/vendor/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/static/vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("/static/vendor/fonts/atkinson-hyperlegible-mono-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("/static/vendor/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Nothing on a page is smaller than text-xs, 13 px; reading text is 15 px. */
+@theme {
+  --font-sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+}
+
+@layer base {
+  /* What takes focus stops below the sticky bar. */
+  html {
+    @apply scroll-pt-16 xl:scroll-pt-0;
+  }
+
+  body {
+    @apply text-sm;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* A plain button is a raised grey; the tones (btn-primary and the like) set their own. */
+  .btn:not(.btn-ghost, .btn-outline) {
+    --btn-color: var(--color-neutral);
+    --btn-fg: var(--color-neutral-content);
+  }
+
+  .badge {
+    white-space: nowrap;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-info);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* SHELL
+   From xl up the header is a sidebar the height of the window; below, a bar on top whose
+   menu button opens the same navigation (#nav-drawer, a popover) as a drawer. */
+@layer components {
+  .shell {
+    @apply xl:grid xl:grid-cols-[15.5rem_minmax(0,1fr)];
+  }
+
+  .shell-header {
+    @apply sticky top-0 z-30 flex items-center gap-1 border-b border-base-300 bg-base-200 px-3 py-2;
+    @apply xl:h-dvh xl:flex-col xl:items-stretch xl:gap-3 xl:border-r xl:border-b-0 xl:p-3;
+  }
+
+  .nav-drawer {
+    @apply inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[85vw] flex-col gap-3 overflow-y-auto border-r border-base-300 bg-base-200 p-3 text-base-content;
+    @apply xl:static xl:flex xl:h-auto xl:min-h-0 xl:w-auto xl:max-w-none xl:flex-1 xl:border-0 xl:p-0;
+  }
+
+  .nav-drawer:popover-open {
+    display: flex;
+    transition: translate 160ms ease-out;
+    @starting-style {
+      translate: -100% 0;
+    }
+  }
+
+  .nav-drawer::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+
+  .side-nav a,
+  .side-nav summary {
+    @apply flex cursor-pointer items-center rounded-field px-2.5 py-1 text-base-content/75 transition-colors hover:bg-base-300/50 hover:text-base-content;
+  }
+
+  .side-nav summary {
+    @apply mt-3 justify-between text-xs font-medium text-base-content/60;
+  }
+
+  .side-nav summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .side-nav summary::after {
+    content: "";
+    @apply size-1.5 rotate-45 border-r border-b border-current transition-transform;
+  }
+
+  .side-nav details:not([open]) > summary::after {
+    @apply -rotate-45;
+  }
+
+  .side-nav summary.menu-active {
+    @apply text-base-content/85;
+  }
+}
+
+/* Outside the layers: daisyUI styles .menu-active in the utilities layer. */
+.side-nav a.menu-active {
+  background: color-mix(in oklab, var(--color-base-300) 80%, transparent);
+  color: var(--color-base-content);
+  font-weight: 500;
+}
+
+/* COMPONENTS
+   daisyUI's small sizes go down to 10 px. These raise them, and swap filled shapes and
+   shadows for thin lines. */
+.card,
+.modal-box {
+  border: 1px solid var(--color-base-300);
+}
+
+/* A wide table scrolls inside its card, not the page. */
+.card {
+  min-width: 0;
+}
+
+.card.border-error\/40 {
+  border-color: color-mix(in oklab, var(--color-error) 40%, transparent);
+}
+
+.card.border-warning\/40 {
+  border-color: color-mix(in oklab, var(--color-warning) 40%, transparent);
+}
+
+.card-title,
+.modal-box h2 {
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
+
+h1.card-title {
+  font-size: 1.375rem;
+}
+
+.btn {
+  font-weight: 500;
+}
+
+.btn-xs {
+  --fontsize: 0.8125rem;
+  --size: 1.75rem;
+}
+
+.btn-sm {
+  --fontsize: 0.875rem;
+}
+
+.btn-outline:not(.btn-warning, .btn-error) {
+  --btn-border: var(--color-base-300);
+}
+
+.badge {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.input-sm,
+.select-sm,
+.select-xs {
+  --font-size: 0.875rem;
+}
+
+.fieldset-legend {
+  font-size: 0.9375rem;
+}
+
+.label {
+  white-space: normal;
+}
+
+.label:not(.text-base) {
+  font-size: 0.875rem;
+}
+
+.label:not(.text-warning) {
+  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+}
+
+.table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone a list scrolls inside its box rather than squeeze its columns to a few
+   letters; the fixed-layout tables drop columns instead. */
+@media (width < 48rem) {
+  .overflow-x-auto > .table-sm:not(.table-fixed) {
+    min-width: 42rem;
+  }
+}
+
+.table thead tr {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: color-mix(in oklab, var(--color-base-content) 68%, transparent);
+}
+
+.table tbody tr {
+  font-size: 0.9375rem;
+  transition: background-color 120ms;
+}
+
+.table tbody tr:hover {
+  background: color-mix(in oklab, var(--color-base-content) 4%, transparent);
+}
+
+.table .link {
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* The message reads in the text colour; the tint and the line carry the tone. */
+.alert-soft {
+  color: var(--color-base-content);
+  background: color-mix(in oklab, var(--alert-color, var(--color-base-content)) 10%, var(--color-base-100));
+  border: 1px solid color-mix(in oklab, var(--alert-color, var(--color-base-content)) 30%, var(--color-base-100));
+}
+
+/* The containers table's bulk actions float in once a row is selected, or while the
+   form's own request is under way. */
+#container-actions {
+  display: none;
+}
+
+/* Room to scroll the last rows clear of the bar. */
+#containers:has(input[data-select]:checked) {
+  @apply pb-32 sm:pb-20;
+}
+
+#containers:has(input[data-select]:checked) #container-actions,
+#container-actions:has(.busy-note.htmx-request) {
+  @apply fixed inset-x-3 bottom-4 z-20 justify-center mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-xl;
 }
 
 /* HTMX REQUEST INDICATORS
@@ -60,8 +378,7 @@
   }
 }
 
-/* daisyUI's dark neutral is near black, so a soft neutral badge drew dark text on a dark
-   background. Base content reads in both themes. */
+/* The neutral tone is a dark grey: a soft badge would draw it on a dark background. */
 .badge-soft.badge-neutral {
   --badge-color: var(--color-base-content);
 }

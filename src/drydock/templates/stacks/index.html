@@ -3,7 +3,7 @@
 {% from "_icons.html" import icon %}
 {% block title %}Stacks{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-3xl font-bold">Stacks</h1>
+<h1 class="mb-1 text-2xl font-semibold">Stacks</h1>
 <p class="mb-4 text-sm opacity-70">Compose stacks, gathered from their containers' labels. Start, stop, update or switch the tag of a whole stack at once; drydock never edits its Compose file.</p>
 {% set operator = auth.user.role >= Role.operator %}
 {% set admin = auth.user.role >= Role.admin %}
@@ -33,7 +33,7 @@
 {%- else -%}
 <dialog id="stack-{{ n }}-{{ label|lower }}" class="modal" aria-labelledby="stack-{{ n }}-{{ label|lower }}-title">
   <div class="modal-box">
-    <h2 id="stack-{{ n }}-{{ label|lower }}-title" class="mb-2 text-lg font-bold break-all">{{ label }} {{ s.name }}</h2>
+    <h2 id="stack-{{ n }}-{{ label|lower }}-title" class="mb-2 text-lg font-semibold break-all">{{ label }} {{ s.name }}</h2>
     <p class="text-sm break-words">{{ text }}</p>
     {{ busy_note() }}
     <div class="modal-action">
@@ -53,7 +53,7 @@
 {%- else -%}
 <dialog id="stack-{{ n }}-switch" class="modal" aria-labelledby="stack-{{ n }}-switch-title">
   <div class="modal-box">
-    <h2 id="stack-{{ n }}-switch-title" class="mb-2 text-lg font-bold break-all">Switch the tag of {{ s.name }}</h2>
+    <h2 id="stack-{{ n }}-switch-title" class="mb-2 text-lg font-semibold break-all">Switch the tag of {{ s.name }}</h2>
     <p class="mb-2 text-sm break-words">The main service, {{ s.main }}, follows {% if s.main_tag %}<code>{{ s.main_tag }}</code>{% else %}a pinned image{% endif %}. {% if s.follow %}{{ s.follow|join(", ") }} {{ "moves" if s.follow|length == 1 else "move" }} with it (the same app, on the same tag); the{% else %}It moves alone; the{% endif %} other services keep their tags and get the newest image of them. Picking another main service changes who moves with it; the run page lists them.</p>
     <p class="mb-3 text-sm break-words">The containers are stopped and made again from their new images, keeping their configuration, in dependency order and all or nothing: if one does not start or become healthy, every one is put back. That does not undo what a new version did to its data, so back the stack up first for a major version or an older tag. The Compose file still names the old tags, so <code>docker compose up</code> brings those back.</p>
     <form method="post" action="/containers/update-stack" hx-post="/containers/update-stack" hx-confirm="Switch stack {{ s.name }} to tag {tag}? Its containers are stopped and made again, all or nothing." hx-nonce="{{ csp_nonce }}" class="flex flex-col gap-2">
@@ -88,6 +88,7 @@
 {% if not hosts %}
 <p class="text-sm opacity-70">No host is set up yet.{% if admin %} <a class="link" href="/hosts/new?kind=local">Add the local host</a> or <a class="link" href="/hosts/new?kind=ssh">an SSH host</a>.{% endif %}</p>
 {% else %}
+<div class="flex flex-wrap items-center gap-x-4">
 {{ host_picker("/stacks", hosts, chosen) }}
 {# As the containers page's toolbar: outside #stacks, so polls never touch what is being
    typed; #stacks polls its own page_url, which carries these filters. #}
@@ -101,6 +102,7 @@
   </select>
   <noscript><button type="submit" class="btn btn-sm">Apply</button></noscript>
 </form>
+</div>
 {% if notice %}
 <div role="alert" class="alert {{ 'alert-success' if notice[1] else 'alert-warning' }} alert-soft mb-3 text-sm"><span>{{ notice[0] }}</span></div>
 {% endif %}
@@ -140,7 +142,7 @@
 {% endif %}
 <p class="mb-2 text-sm opacity-70">{% if matched == total %}{{ total }} stack{{ "" if total == 1 else "s" }}{% else %}{{ matched }} of {{ total }} stacks{% endif %}</p>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra table-sm">
+  <table class="table table-sm">
     <thead><tr><th scope="col" abbr="Stack">Stack {{ about_button("about-main", "A stack's main service") }}</th>{% if not chosen %}<th scope="col">Host</th>{% endif %}<th scope="col">Running</th><th scope="col" abbr="Version" class="max-sm:hidden">Version {{ about_button("about-version", "A stack's version") }}</th><th scope="col" abbr="Tags" class="max-sm:hidden">Tags {{ about_button("about-tags", "The tags a stack follows") }}</th><th scope="col">Updates</th><th scope="col" class="max-md:hidden">Backup jobs</th><th scope="col" class="max-lg:hidden">Auto-update</th>{% if operator %}<th scope="col">Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for s in stacks %}
@@ -149,7 +151,7 @@
         {% if not chosen %}<td>{{ s.host.name }}</td>{% endif %}
         <td>{{ s.running }} of {{ s.total }}</td>
         <td class="max-sm:hidden break-words">{{ s.version }}</td>
-        <td class="max-sm:hidden"><div class="flex flex-wrap gap-1">{% for t in s.tags %}<span class="badge badge-soft badge-neutral badge-sm h-auto min-h-5 max-w-full break-all">{{ t }}</span>{% endfor %}</div></td>
+        <td class="max-sm:hidden"><div class="flex flex-wrap gap-1">{% for t in s.tags %}<span class="badge badge-soft badge-neutral badge-sm h-auto whitespace-normal min-h-5 max-w-full break-all">{{ t }}</span>{% endfor %}</div></td>
         <td>{% if s.newer %}<span class="badge badge-soft badge-info badge-sm whitespace-nowrap" title="{{ s.newer }} of its containers {{ 'has' if s.newer == 1 else 'have' }} a newer image">{{ s.newer }} newer</span>
           <ul class="mt-1 text-xs opacity-70 break-words">{% for line in s.moves %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</td>
         <td class="max-md:hidden">{% for job in s.jobs %}<a class="link" href="/jobs/{{ job.id }}">{{ job.name }}</a>{% if not job.enabled %} (disabled){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</td>

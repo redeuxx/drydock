@@ -3,7 +3,7 @@
 {% block title %}Hosts{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-3xl font-bold">Hosts</h1>
+  <h1 class="text-2xl font-semibold">Hosts</h1>
   <div class="flex flex-wrap gap-2">
     <a href="/hosts/new?kind=ssh" class="btn btn-primary btn-sm">Add SSH host</a>
     <a href="/hosts/new?kind=local" class="btn btn-outline btn-sm">Add local host</a>
@@ -11,7 +11,7 @@
 </div>
 <p class="mb-4 opacity-70">Drydock is root-equivalent on every host listed here. It never adds a host by itself, not even the local one.</p>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-  <table class="table table-zebra">
+  <table class="table">
     <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Target</th><th scope="col">Status</th><th scope="col">API</th><th scope="col">Last seen</th></tr></thead>
     <tbody>
       {% for host, status, target in rows %}

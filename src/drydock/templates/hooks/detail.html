@@ -4,13 +4,13 @@
 {% block title %}Hook {{ hook.name }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold break-all">Hook {{ hook.name }}</h1>
+  <h1 class="text-2xl font-semibold break-all">Hook {{ hook.name }}</h1>
   {% if hook.log_output %}<span class="badge badge-soft badge-warning">output logged</span>{% endif %}
 </div>
 {{ alerts([error] if error else []) }}
 
 <div class="grid gap-4 md:grid-cols-2">
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="summary-heading">
+  <section class="card bg-base-100" aria-labelledby="summary-heading">
     <div class="card-body">
       <h2 id="summary-heading" class="card-title">Summary</h2>
       <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -28,7 +28,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="jobs-heading">
+  <section class="card bg-base-100" aria-labelledby="jobs-heading">
     <div class="card-body">
       <h2 id="jobs-heading" class="card-title">Jobs using it</h2>
       {% if jobs %}
@@ -40,7 +40,7 @@
   </section>
 
   {% if auth.user.role >= Role.superadmin %}
-  <section class="card bg-base-100 shadow-sm md:col-span-2" aria-labelledby="edit-heading">
+  <section class="card bg-base-100 md:col-span-2" aria-labelledby="edit-heading">
     <div class="card-body">
       <h2 id="edit-heading" class="card-title">Edit hook</h2>
       <p class="text-sm opacity-70">Changes need your password from the last 10 minutes and are recorded in the audit log. A run waiting for its turn fails if its hooks change.</p>
@@ -53,7 +53,7 @@
     </div>
   </section>
 
-  <section class="card border border-error/40 bg-base-100 shadow-sm md:col-span-2" aria-labelledby="danger-heading">
+  <section class="card border border-error/40 bg-base-100 md:col-span-2" aria-labelledby="danger-heading">
     <div class="card-body">
       <h2 id="danger-heading" class="card-title">Delete hook</h2>
       <p class="text-sm">A hook attached to a job cannot be deleted; detach it from the job first. Changes need your password from the last 10 minutes.</p>

@@ -3,14 +3,14 @@
 {% block title %}User {{ user.username }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold">User {{ user.username }}</h1>
+  <h1 class="text-2xl font-semibold">User {{ user.username }}</h1>
   {{ role_badge(user.role) }} {{ status_badge(user.disabled) }}
 </div>
 {% include "_errors.html" %}
 <p class="mb-4 opacity-70">Changes on this page need your password from the last 10 minutes.</p>
 
 <div class="grid gap-4 md:grid-cols-2">
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="role-heading">
+  <section class="card bg-base-100" aria-labelledby="role-heading">
     <div class="card-body">
       <h2 id="role-heading" class="card-title">Role</h2>
       <form method="post" action="/users/{{ user.id }}/role" hx-post="/users/{{ user.id }}/role" hx-nonce="{{ csp_nonce }}" class="flex flex-wrap items-end gap-2">
@@ -28,7 +28,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="password-heading">
+  <section class="card bg-base-100" aria-labelledby="password-heading">
     <div class="card-body">
       <h2 id="password-heading" class="card-title">Reset password</h2>
       <form method="post" action="/users/{{ user.id }}/password" hx-post="/users/{{ user.id }}/password" hx-nonce="{{ csp_nonce }}" class="flex flex-wrap items-end gap-2">
@@ -42,11 +42,11 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm md:col-span-2" aria-labelledby="sessions-heading">
+  <section class="card bg-base-100 md:col-span-2" aria-labelledby="sessions-heading">
     <div class="card-body">
       <h2 id="sessions-heading" class="card-title">Sessions ({{ sessions|length }})</h2>
       <div class="overflow-x-auto">
-        <table class="table table-zebra">
+        <table class="table">
           <thead><tr><th scope="col">Signed in</th><th scope="col">Last seen</th><th scope="col">IP</th></tr></thead>
           <tbody>
             {% for s in sessions %}
@@ -68,7 +68,7 @@
     </div>
   </section>
 
-  <section class="card border border-error/40 bg-base-100 shadow-sm md:col-span-2" aria-labelledby="danger-heading">
+  <section class="card border border-error/40 bg-base-100 md:col-span-2" aria-labelledby="danger-heading">
     <div class="card-body">
       <h2 id="danger-heading" class="card-title">Account status</h2>
       <div class="flex flex-wrap gap-2">

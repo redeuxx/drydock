@@ -4,12 +4,12 @@
 {% block title %}Storage {{ target.name }}{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-3xl font-bold break-all">Storage {{ target.name }}</h1>
+  <h1 class="text-2xl font-semibold break-all">Storage {{ target.name }}</h1>
   <span class="badge badge-soft badge-neutral">{{ kind_labels.get(target.kind, target.kind) }}</span>
   {% if not target.enabled %}<span class="badge badge-soft badge-neutral">disabled</span>{% endif %}
 </div>
 <div class="grid gap-4 md:grid-cols-2">
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="settings-heading">
+  <section class="card bg-base-100" aria-labelledby="settings-heading">
     <div class="card-body">
       <h2 id="settings-heading" class="card-title">Settings</h2>
       {{ alerts(errors) }}
@@ -29,7 +29,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 shadow-sm" aria-labelledby="test-heading">
+  <section class="card bg-base-100" aria-labelledby="test-heading">
     <div class="card-body">
       {% if target.kind == "local" %}
       <h2 id="test-heading" class="card-title">Write test</h2>
@@ -75,7 +75,7 @@
   </section>
 
   {% if target.kind == "smb" %}
-  <section class="card bg-base-100 shadow-sm md:col-span-2" aria-labelledby="browse-heading">
+  <section class="card bg-base-100 md:col-span-2" aria-labelledby="browse-heading">
     <div class="card-body">
       <h2 id="browse-heading" class="card-title">Share and folder</h2>
       {% if form.values.get("folder") %}
@@ -131,7 +131,7 @@
   {% endif %}
 
   {% if target.kind == "drive" %}
-  <section class="card bg-base-100 shadow-sm md:col-span-2" aria-labelledby="google-heading">
+  <section class="card bg-base-100 md:col-span-2" aria-labelledby="google-heading">
     <div class="card-body">
       <div class="flex flex-wrap items-center gap-2">
         <h2 id="google-heading" class="card-title">Google connection</h2>
@@ -170,7 +170,7 @@
   {% endif %}
 
   {% if editor %}
-  <section class="card border border-error/40 bg-base-100 shadow-sm md:col-span-2" aria-labelledby="danger-heading">
+  <section class="card border border-error/40 bg-base-100 md:col-span-2" aria-labelledby="danger-heading">
     <div class="card-body">
       <h2 id="danger-heading" class="card-title">Remove storage</h2>
       <p class="text-sm">Drydock forgets this storage and its catalog entries. The archives {{ "in the directory" if target.kind == "local" else "on the remote storage" }} are not deleted.</p>

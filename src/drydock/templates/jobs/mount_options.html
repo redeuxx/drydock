@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Mounts{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-3xl font-bold">Mounts{% if host %} on {{ host.name }}{% endif %}</h1>
+<h1 class="mb-4 text-2xl font-semibold">Mounts{% if host %} on {{ host.name }}{% endif %}</h1>
 {# The job form loads this element alone (hx-select="#mount-options") when the target or
    host changes, or on "List the mounts". Ticked boxes are the mounts the job skips. #}
 <div id="mount-options" class="flex flex-col gap-1">

@@ -3,7 +3,7 @@
 {% from "_interval.html" import scan_interval %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-3xl font-bold">Settings</h1>
+<h1 class="mb-1 text-2xl font-semibold">Settings</h1>
 <p class="mb-4 opacity-70">These apply to all of drydock, for every user; any admin can change them, and each change is in the audit log. Your own password, preferences and sessions are under <a class="link" href="/account">Account</a>.</p>
 {# The outcome of a save floats in the corner (frontend/app.ts dismisses it). #}
 {% if saved %}
@@ -18,32 +18,44 @@
   </div>
 </div>
 {% endif %}
-<section class="card bg-base-100 shadow-sm">
+<section class="card bg-base-100">
   <div class="card-body">
-    <form method="post" action="/settings" hx-post="/settings" hx-nonce="{{ csp_nonce }}" class="flex flex-col items-start gap-1">
+    <form method="post" action="/settings" hx-post="/settings" hx-nonce="{{ csp_nonce }}" class="divide-y divide-base-300">
       <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
-      <label class="fieldset-legend" for="update-check-hours">Check for newer images</label>
-      <select id="update-check-hours" class="select" name="update_check_hours" aria-describedby="update-check-help">
-        {% for h in choices %}<option value="{{ h }}"{% if h == hours %} selected{% endif %}>{% if h == 0 %}Only when an update schedule runs{% elif h == 1 %}Every hour{% else %}Every {{ h }} hours{% endif %}</option>{% endfor %}
-      </select>
-      <p id="update-check-help" class="label block whitespace-normal">How often drydock asks the registries whether each host's containers have a newer image. Docker Hub counts these lookups against the host's pull allowance; one lookup answers every container of the same image and tag. A change applies within 5 minutes. A host is also checked again whenever one of its update schedules runs, and operators can check a host at once from the containers, stacks and images pages.</p>
-      <label class="fieldset-legend mt-2" for="security-scan-hours">Scan images for vulnerabilities</label>
-      <select id="security-scan-hours" class="select" name="security_scan_hours" aria-describedby="security-scan-help">
-        {% for h in scan_choices %}<option value="{{ h }}"{% if h == scan_hours %} selected{% endif %}>{{ scan_interval(h) }}</option>{% endfor %}
-      </select>
-      <p id="security-scan-help" class="label block whitespace-normal">How often drydock scans each image the hosts' containers use with Trivy and Grype (the <a class="link" href="/security">Security</a> page). Each scan first brings both vulnerability databases up to date, then exports every image that is due from its host to this server's disk and scans it there, one at a time: large images take a while and need room for twice their size in the data volume. A change applies within 5 minutes; operators can scan a host, or one image, at once from the Security page.</p>
-      <label class="fieldset-legend mt-2" for="security-target">Tell about new vulnerabilities</label>
-      <select id="security-target" class="select" name="security_target_id" aria-describedby="security-target-help">
-        <option value="none">Only in drydock's notifications</option>
-        {% for t in targets %}<option value="{{ t.id }}"{% if t.id == security_target_id %} selected{% endif %}>{{ t.name }}{% if not t.enabled %} (disabled){% endif %}</option>{% endfor %}
-      </select>
-      <p id="security-target-help" class="label block whitespace-normal">When a scan finds critical or high vulnerabilities an image did not have at its last scan (every one, at its first), drydock tells admins in its notifications, once per host and scan, and this notification target too. {% if auth.user.role >= Role.superadmin %}Superadmins add targets under <a class="link" href="/notifications">Admin &gt; Notification targets</a>.{% else %}A superadmin adds targets under Admin &gt; Notification targets.{% endif %}</p>
-      <div class="mt-2">{{ submit("Save") }}</div>
+      <div class="grid gap-x-10 gap-y-2 py-5 first-of-type:pt-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div>
+          <label class="fieldset-legend" for="update-check-hours">Check for newer images</label>
+          <p id="update-check-help" class="label block whitespace-normal">How often drydock asks the registries whether each host's containers have a newer image. Docker Hub counts these lookups against the host's pull allowance; one lookup answers every container of the same image and tag. A change applies within 5 minutes. A host is also checked again whenever one of its update schedules runs, and operators can check a host at once from the containers, stacks, and images pages.</p>
+        </div>
+        <select id="update-check-hours" class="select w-full" name="update_check_hours" aria-describedby="update-check-help">
+          {% for h in choices %}<option value="{{ h }}"{% if h == hours %} selected{% endif %}>{% if h == 0 %}Only when an update schedule runs{% elif h == 1 %}Every hour{% else %}Every {{ h }} hours{% endif %}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="grid gap-x-10 gap-y-2 py-5 first-of-type:pt-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div>
+          <label class="fieldset-legend" for="security-scan-hours">Scan images for vulnerabilities</label>
+          <p id="security-scan-help" class="label block whitespace-normal">How often drydock scans each image the hosts' containers use with Trivy and Grype (the <a class="link" href="/security">Security</a> page). Each scan first brings both vulnerability databases up to date, then exports every image that is due from its host to this server's disk and scans it there, one at a time: large images take a while and need room for twice their size in the data volume. A change applies within 5 minutes; operators can scan a host, or one image, at once from the Security page.</p>
+        </div>
+        <select id="security-scan-hours" class="select w-full" name="security_scan_hours" aria-describedby="security-scan-help">
+          {% for h in scan_choices %}<option value="{{ h }}"{% if h == scan_hours %} selected{% endif %}>{{ scan_interval(h) }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="grid gap-x-10 gap-y-2 py-5 first-of-type:pt-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div>
+          <label class="fieldset-legend" for="security-target">Tell about new vulnerabilities</label>
+          <p id="security-target-help" class="label block whitespace-normal">When a scan finds critical or high vulnerabilities an image did not have at its last scan (every one, at its first), drydock tells admins in its notifications, once per host and scan, and this notification target too. {% if auth.user.role >= Role.superadmin %}Superadmins add targets under <a class="link" href="/notifications">Admin &gt; Notification targets</a>.{% else %}A superadmin adds targets under Admin &gt; Notification targets.{% endif %}</p>
+        </div>
+        <select id="security-target" class="select w-full" name="security_target_id" aria-describedby="security-target-help">
+          <option value="none">Only in drydock's notifications</option>
+          {% for t in targets %}<option value="{{ t.id }}"{% if t.id == security_target_id %} selected{% endif %}>{{ t.name }}{% if not t.enabled %} (disabled){% endif %}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="pt-5">{{ submit("Save") }}</div>
     </form>
   </div>
 </section>
 {% if auth.user.role >= Role.superadmin %}
-<section class="card mt-4 bg-base-100 shadow-sm" aria-labelledby="secret-key-heading">
+<section class="card mt-4 bg-base-100" aria-labelledby="secret-key-heading">
   <div class="card-body">
     <h2 id="secret-key-heading" class="card-title">Secret key</h2>
     <p class="text-sm">The key that signs every archive and decrypts the encrypted ones. Another drydock started with this key file restores this one's archives (upload them on its restore page, or point its storage at them) and reads its encrypted settings. Keep a copy offline, never next to the archives. Revealing it needs your password from the last 10 minutes and is recorded in the audit log.</p>
