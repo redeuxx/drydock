@@ -2,7 +2,7 @@
   "name": "drydock-frontend",
   "version": "0.4.1",
   "private": true,
-  "description": "Client code and stylesheet build for drydock. Only htmx.org ships (vendored into the image); everything else is build tooling.",
+  "description": "Client code and stylesheet build for drydock. Only htmx.org and the Atkinson Hyperlegible fonts ship (vendored into the image); everything else is build tooling.",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -18,6 +18,8 @@
     "watch:css": "tailwindcss -i frontend/app.css -o src/drydock/static/css/app.css --watch"
   },
   "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-mono": "5.3.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.1",
     "htmx.org": "4.0.0"
   },
   "devDependencies": {

@@ -1,4 +1,4 @@
-// Copies the pinned htmx build into the Python package's static directory.
+// Copies the pinned htmx build and the typefaces into the Python package's static directory.
 // npm ci has already checked every file against the integrity hashes in package-lock.json.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,6 +23,21 @@ for (const file of files) {
   copyFileSync(join(source, "dist", file), destination);
 }
 console.log(`vendored htmx ${manifest.version}: ${files.join(", ")}`);
+
+// FONTS
+//
+// Atkinson Hyperlegible Next and Mono (SIL Open Font License, whose text ships with them),
+// as variable woff2 files; frontend/app.css names them.
+const fonts = join(root, "src", "drydock", "static", "vendor", "fonts");
+mkdirSync(fonts, { recursive: true });
+for (const font of ["atkinson-hyperlegible-next", "atkinson-hyperlegible-mono"]) {
+  const pkg = join(root, "node_modules", "@fontsource-variable", font);
+  for (const subset of ["latin", "latin-ext"]) {
+    const file = `${font}-${subset}-wght-normal.woff2`;
+    copyFileSync(join(pkg, "files", file), join(fonts, file));
+  }
+  copyFileSync(join(pkg, "LICENSE"), join(fonts, `${font}-LICENSE.txt`));
+}
 
 // The about page lists these; nothing else reads the file.
 const versions: Record<string, string> = {};

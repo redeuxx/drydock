@@ -41,6 +41,7 @@ COPY --from=frontend /build/src/drydock/static/ ./src/drydock/static/
 RUN uv sync --locked --no-dev --no-editable \
  && test -s /app/.venv/lib/python3.15/site-packages/drydock/static/css/app.css \
  && test -s /app/.venv/lib/python3.15/site-packages/drydock/static/js/app.js \
+ && test -s /app/.venv/lib/python3.15/site-packages/drydock/static/vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2 \
  && test -s /app/.venv/lib/python3.15/site-packages/drydock/static/vendor/htmx/htmx.min.js
 
 # AGE
