@@ -139,15 +139,18 @@
 
 /* SHELL
    From xl up the header is a sidebar the height of the window; below, a bar on top whose
-   menu button opens the same navigation (#nav-drawer, a popover) as a drawer. */
+   menu button opens the same navigation (#nav-drawer, a popover) as a drawer.
+   On a window wider than 120rem (1920px) the sidebar and the page stay one block, centred,
+   so an ultrawide screen neither stretches the page nor parts it from its menu. */
 @layer components {
   .shell {
-    @apply xl:grid xl:grid-cols-[15.5rem_minmax(0,1fr)];
+    @apply mx-auto max-w-[120rem] xl:grid xl:grid-cols-[15.5rem_minmax(0,1fr)];
   }
 
   .shell-header {
     @apply sticky top-0 z-30 flex items-center gap-1 border-b border-base-300 bg-base-200 px-3 py-2;
     @apply xl:h-dvh xl:flex-col xl:items-stretch xl:gap-3 xl:border-r xl:border-b-0 xl:p-3;
+    @apply min-[120.01rem]:border-l;
   }
 
   .nav-drawer {
@@ -329,6 +332,16 @@ h1.card-title {
 #containers:has(input[data-select]:checked) #container-actions,
 #container-actions:has(.busy-note.htmx-request) {
   @apply fixed inset-x-3 bottom-4 z-20 justify-center mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-xl;
+}
+
+/* The sides of a wide window carry on the page's own background (daisyUI's is lighter). */
+:root {
+  --root-bg: var(--color-base-200);
+}
+
+/* A toast stays by the page, not at the far edge of a wide screen. */
+.toast-end {
+  right: max(1rem, (100vw - 120rem) / 2 + 1rem);
 }
 
 /* HTMX REQUEST INDICATORS

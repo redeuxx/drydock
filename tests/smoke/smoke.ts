@@ -282,6 +282,16 @@ check(!(await page.locator("#nav-drawer").isVisible()), "the navigation is folde
 await page.getByRole("button", { name: "Menu" }).click();
 await Promise.all([page.waitForURL(`${BASE}/runs`), page.click("#nav-drawer a[href='/runs']")]);
 check(true, "the drawer's links work");
+await page.setViewportSize({ width: 5120, height: 1440 });
+const block = await page.evaluate(() => {
+  const menu = document.querySelector(".shell-header")!.getBoundingClientRect();
+  const main = document.querySelector("#main")!.getBoundingClientRect();
+  return { left: menu.left, gap: main.left - menu.right, right: document.documentElement.clientWidth - main.right };
+});
+check(
+  block.gap === 0 && block.left > 0 && Math.abs(block.left - block.right) <= 1,
+  `an ultrawide window centres the menu and page as one block (${JSON.stringify(block)})`,
+);
 await page.setViewportSize({ width: 1280, height: 800 });
 
 // THE RUNS AND AUDIT TABLES FIT THE PAGE, AND AN AUDIT ROW OPENS ITS DIALOG

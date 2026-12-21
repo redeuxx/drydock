@@ -90,4 +90,4 @@ docker compose -f compose.test.yaml run --rm --no-deps tests uv run --no-sync py
 - One stylesheet, `/static/css/app.css`, compiled from `frontend/app.css` by the Tailwind CLI. daisyUI components that embed `data:` URLs are excluded.
 - One theme, `drydock` in `frontend/app.css`, dark only. Greys, buttons, and links are neutral; a colour reports a state (success, warning, error, info) and nothing else.
 - Text is Atkinson Hyperlegible Next, and its Mono for IDs, tags, and commands, vendored by `tools/vendor.ts`. Reading text is `text-sm` (15 px); nothing is smaller than `text-xs` (13 px).
-- From 1280 px up the header is a sidebar, below that a bar with a drawer. Pages use the whole width; forms stop at `max-w-3xl`.
+- From 1280 px up the header is a sidebar, below that a bar with a drawer. Pages use the whole width up to 1920 px, where the sidebar and page stay one centred block; forms stop at `max-w-3xl`.
