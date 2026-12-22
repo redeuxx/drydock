@@ -138,6 +138,7 @@ from drydock.hosts.inventory import (
     stop_timeout,
 )
 from drydock.hosts.manager import HostManager, HostUnavailable
+from drydock.hosts.status import NOT_CONNECTED
 from drydock.jobs import hooks, mounts, retention
 from drydock.jobs import targets as job_targets
 from drydock.jobs.runlog import RunLog, env_values, log_dir, log_path, public_names
@@ -623,7 +624,7 @@ class Dispatcher:
         self._pending_restarts: dict[int, list[tuple[int, dict[str, Any]]]] = {}
         self._pending_unpauses: dict[int, list[tuple[int, dict[str, Any]]]] = {}
         self._pending_rollbacks: dict[int, list[tuple[int, dict[str, Any]]]] = {}
-        self._background: set[asyncio.Task[None]] = set()
+        self._background: set[asyncio.Task[Any]] = set()
 
     # PUBLIC API
 
@@ -643,6 +644,17 @@ class Dispatcher:
         if job_id in self._jobs:
             raise DispatchError("This job already has a run in progress.")
         self._jobs.add(job_id)
+        # Shielded: a cancel of the caller (an update backing up first) stops the wait, not
+        # the thread that writes the rows, and rows without a task would stay queued.
+        # Shutdown cancels it with the background tasks; startup recovery ends its rows.
+        starting = asyncio.create_task(self._start_runs(job_id, triggered_by, fired))
+        self._background.add(starting)
+        starting.add_done_callback(self._background.discard)
+        return await asyncio.shield(starting)
+
+    async def _start_runs(self, job_id: int, triggered_by: str | None, fired: bool) -> int:
+        """Creates the runs of a job submit() claimed and starts their tasks. Returns the
+        first one's ID."""
         try:
             run_ids = await run_blocking(self._create_runs, job_id, triggered_by, fired)
         except BaseException:
@@ -813,11 +825,11 @@ class Dispatcher:
         return any(k.startswith("name:") and k.endswith(suffix) for k in self._owners)
 
     async def wait(self, run_id: int) -> None:
-        """Waits until the run has finished (used by tests)."""
+        """Waits until the run has finished, however it ends. A cancel of the caller ends
+        the wait and leaves the run be."""
         active = self._active.get(run_id)
         if active is not None and active.task is not None:
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.shield(active.task)
+            await asyncio.wait({active.task})
 
     # LIFECYCLE
 
@@ -1137,7 +1149,7 @@ class Dispatcher:
             if plan.pre_hooks or plan.post_hooks:
                 run_log(f"Hooks: {len(plan.pre_hooks)} before, {len(plan.post_hooks)} after.")
             await self._hosts.first_attempt(plan.host)
-            url = self._hosts.docker_url(plan.host)
+            url = self._docker_url(plan.host)
             await self._hosts.ready(plan.host.id)  # the startup reap must not hit our helper
             handle = await run_blocking(docker_client.open_client, url)
             try:
@@ -1827,7 +1839,7 @@ class Dispatcher:
                 raise DispatchError("The host no longer exists.")
             run_log(f"Restore of {source.archive} on host {host.name}, mode {choice.mode}.")
             await self._hosts.first_attempt(host)
-            url = self._hosts.docker_url(host)
+            url = self._docker_url(host)
             await self._hosts.ready(host.id)  # the startup reap must not hit our helpers
             handle = await run_blocking(docker_client.open_client, url)
             try:
@@ -1886,7 +1898,7 @@ class Dispatcher:
             if not host.enabled:
                 raise DispatchError("The host is disabled.")
             await self._hosts.first_attempt(host)
-            url = self._hosts.docker_url(host)
+            url = self._docker_url(host)
             await self._hosts.ready(host.id)
             handle = await run_blocking(docker_client.open_client, url)
             try:
@@ -2013,16 +2025,21 @@ class Dispatcher:
         for name in names:
             if active.cancel.is_set():
                 raise Cancelled("The run was cancelled.")
-            planned = await run_blocking(
-                update_apply.plan_stack,
-                api,
-                host.id,
-                name,
-                self._hosts.instance_id,
-                own,
-                handle.api_version,
-                retry=False,  # each stack's own run asks again with waits
-            )
+            try:
+                planned = await run_blocking(
+                    update_apply.plan_stack,
+                    api,
+                    host.id,
+                    name,
+                    self._hosts.instance_id,
+                    own,
+                    handle.api_version,
+                    retry=False,  # each stack's own run asks again with waits
+                )
+            except SAFE_ERRORS as exc:  # the stacks after it are still updated
+                run_log(f"Stack {name}: {exc}")
+                failed.append(f"{name} (cannot be updated)")
+                continue
             if planned.plan is None:
                 if planned.unchecked:
                     run_log(f"Stack {name}: {update_apply.unchecked_error(planned.unchecked)}")
@@ -2264,7 +2281,7 @@ class Dispatcher:
             if host is None:
                 return None, error
             try:
-                url = self._hosts.docker_url(host)
+                url = self._docker_url(host)
                 return await run_blocking(docker_client.open_client, url), error
             except (HostUnavailable, docker_client.DockerUnavailable) as exc:
                 error = str(exc)
@@ -2525,7 +2542,7 @@ class Dispatcher:
             try:
                 if host is None:
                     raise HostUnavailable("The host no longer exists.")
-                with docker_client.open_client(self._hosts.docker_url(host)) as handle:
+                with docker_client.open_client(self._docker_url(host)) as handle:
                     unpause(handle.client.api, to_unpause.get(host_id, []), run_log)
                     restart(handle.client.api, to_start.get(host_id, []), run_log)
             except SAFE_ERRORS as exc:
@@ -3028,6 +3045,21 @@ class Dispatcher:
                 )
             ]
 
+    def _backs_up(self, job_id: int, doc: dict[str, Any]) -> bool:
+        """Whether the job still backs up what the update is for, as the policy form asked:
+        the job may have been edited since. True for a job that is gone (submit refuses it)
+        and for an update that names no single target."""
+        project, name = doc.get("project"), doc.get("name")
+        target = ("stack", project) if isinstance(project, str) else ("container", name)
+        if not isinstance(doc.get("host_id"), int) or not isinstance(target[1], str):
+            return True
+        with self._sessions() as db:
+            job = db.get(Job, job_id)
+            return job is None or (
+                job.host_id == doc["host_id"]
+                and target in {(t.target_type, t.target) for t in job_targets.of(db, job)}
+            )
+
     async def _backup_first(self, doc: dict[str, Any], label: str, run_log: RunLog) -> None:
         """Runs the policy's backup job and waits for every run of it. Raises DispatchError
         when it did not succeed and the policy says to stop then."""
@@ -3037,6 +3069,8 @@ class Dispatcher:
         stop = doc.get("stop_on_failed_backup") is not False
         run_log(f"Backing up first with job {job_id}.")
         try:
+            if not await run_blocking(self._backs_up, job_id, doc):
+                raise DispatchError(f"Job {job_id} no longer backs up {label} on this host.")
             first = await self.submit(job_id, f"the update of {label}")
         except DispatchError as exc:
             if stop:
@@ -3085,6 +3119,16 @@ class Dispatcher:
     def _set_scoped_journal(self, run_id: int, scope: str, doc: dict[str, Any]) -> None:
         """apply's journal, with the scope of the name keys the run holds."""
         self._set_journal(run_id, {**doc, "lock_scope": scope})
+
+    def _docker_url(self, host: Host) -> str:
+        """HostManager.docker_url, with an error every role may read: a run's page and log are
+        open to viewers, and a tunnel's own error can name the host's address and user."""
+        try:
+            return self._hosts.docker_url(host)
+        except HostUnavailable:
+            if host.enabled and host.kind == "ssh":
+                raise HostUnavailable(NOT_CONNECTED) from None
+            raise
 
     def _load_host(self, host_id: int) -> Host | None:
         with self._sessions() as db:

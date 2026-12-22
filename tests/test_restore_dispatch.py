@@ -29,7 +29,7 @@ from drydock.hosts.manager import HostManager, HostUnavailable
 from drydock.jobs import dispatcher as dispatcher_module
 from drydock.jobs import runlog
 from drydock.jobs.dispatcher import Dispatcher, DispatchError, Target, archive_facts, name_key
-from drydock.models import Run, utcnow
+from drydock.models import Host, Run, utcnow
 from drydock.restore import apply as restore_apply
 from drydock.restore import plan as p
 from drydock.restore import verify as rv
@@ -1023,6 +1023,22 @@ async def test_startup_rollback_keeps_its_locks_while_the_host_is_down(
             lambda: not dispatcher(browser)._locks[WEB_ID].locked(), 5, "the locks released"
         )
         assert json.loads(run_row(browser, run_id)["restore_originals_json"])["rolled_back"]
+
+
+async def test_a_run_never_shows_a_tunnels_own_error(settings: Settings, monkeypatch) -> None:
+    """Viewers read run pages; the error can name the host's address and user."""
+
+    def docker_url(self, host) -> str:
+        raise HostUnavailable("Connect call failed ('203.0.113.9', 22)")
+
+    monkeypatch.setattr(HostManager, "docker_url", docker_url)
+    async with running(settings) as browser:
+        for host, shown in (
+            (Host(name="far", kind="ssh", enabled=True), "not connected"),
+            (Host(name="far", kind="ssh", enabled=False), "Connect call"),
+        ):
+            with pytest.raises(HostUnavailable, match=shown):
+                dispatcher(browser)._docker_url(host)
 
 
 async def test_startup_rollback_gives_up_on_a_deleted_host_and_skips_stale_journals(

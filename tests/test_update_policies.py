@@ -201,6 +201,28 @@ async def test_the_backup_first_must_succeed_unless_told_otherwise(
     assert "updating anyway" in (tmp_path / "x.log").read_text()
 
 
+async def test_an_edited_job_that_backs_up_something_else_is_no_backup_first(
+    admin: Browser, monkeypatch, tmp_path
+) -> None:
+    host_id, other = add_host(admin, "web-host"), add_host(admin, "other")
+    job_id = await add_job(admin, "web nightly", host_id=str(host_id))
+    dispatcher = admin.app.state.dispatcher
+    log = RunLog(tmp_path / "x.log")
+    doc = {"backup_job_id": job_id, "host_id": host_id, "name": "web"}
+    backups = Backups(["done"])
+    monkeypatch.setattr(dispatcher, "submit", backups.submit)
+    monkeypatch.setattr(dispatcher, "wait", backups.wait)
+    monkeypatch.setattr(dispatcher, "_job_run_statuses", backups.statuses_of)
+    await dispatcher._backup_first(doc, "web", log)
+    assert backups.waited == [10]
+    for edited in ({"host_id": other}, {"name": "db"}, {"project": "web"}):
+        with pytest.raises(DispatchError, match=rf"Job {job_id} no longer backs up web"):
+            await dispatcher._backup_first(doc | edited, "web", log)
+    await dispatcher._backup_first(doc | {"name": "db", "stop_on_failed_backup": False}, "web", log)
+    assert backups.waited == [10], "the job never ran for them"
+    assert "no longer backs up web on this host.); updating anyway" in log.path.read_text()
+
+
 DIGEST = "sha256:" + "ab" * 32
 CHANGES = [
     {
@@ -531,6 +553,31 @@ async def test_a_policy_for_every_stack(admin: Browser, monkeypatch, tmp_path) -
     assert children == []
     with admin.app.state.sessionmaker() as db:
         assert db.get(Run, quiet).outcome == "up_to_date"
+
+
+async def test_a_stack_that_cannot_be_planned_does_not_stop_the_others(
+    admin: Browser, monkeypatch, tmp_path
+) -> None:
+    host_id = add_host(admin, "web-host")
+    planned: list[str] = []
+
+    def plan_stack(api, host, name, *rest, **kw) -> SimpleNamespace:
+        planned.append(name)
+        if name == "a":
+            raise dispatcher_module.update_apply.UpdateError("web uses the network of vpn.")
+        return SimpleNamespace(plan=None, unchecked=())
+
+    monkeypatch.setattr(dispatcher_module.update_apply, "stack_names", lambda api, own: ["a", "b"])
+    monkeypatch.setattr(dispatcher_module.update_apply, "plan_stack", plan_stack)
+    handle = SimpleNamespace(client=SimpleNamespace(api=None), api_version="1.47")
+    host = SimpleNamespace(id=host_id, name="web-host")
+    log = RunLog(tmp_path / "run.log")
+    with pytest.raises(DispatchError, match=r"Not every stack was updated: a \(cannot"):
+        await admin.app.state.dispatcher._update_every_stack(
+            dispatcher_module.ActiveRun(1, None), handle, host, frozenset(), "a", log
+        )
+    assert planned == ["a", "b"]
+    assert "Stack a: web uses the network of vpn." in log.path.read_text()
 
 
 async def test_the_runs_pages_show_what_an_update_moved(admin: Browser) -> None:
