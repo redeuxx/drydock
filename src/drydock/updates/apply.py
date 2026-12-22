@@ -164,12 +164,19 @@ def without_image_defaults(body: dict[str, Any], image: dict[str, Any]) -> dict[
     new image's own defaults apply: environment entries, labels, exposed ports and volumes
     the image declared, and command, entrypoint and the like when they are the image's.
     What the container set itself stays. (An explicit setting equal to the old image's
-    default goes too, and the new image's default applies, as with docker run.)"""
+    default goes too, and the new image's default applies, as with docker run.) A container
+    with an entrypoint of its own gets no command from an image, so its command is its own
+    and stays; one whose image's entrypoint was cleared (inspect shows none) is made with
+    [""], which clears the new image's too."""
     config = image.get("Config") or {}
     out = dict(body)
     for key in IMAGE_KEYS:
         if key in out and out[key] == config.get(key):
             del out[key]
+    if body.get("Entrypoint") is None and config.get("Entrypoint"):
+        out["Entrypoint"] = [""]
+    if out.get("Entrypoint") and "Cmd" in body:
+        out["Cmd"] = body["Cmd"]
     inherited = set(config.get("Env") or [])
     if isinstance(out.get("Env"), list):
         out["Env"] = [e for e in out["Env"] if e not in inherited]
@@ -280,9 +287,10 @@ def plan_update(
     dependency updated in the same plan is waited for.
 
     A container that joins the network of, links to or takes volumes from one the plan
-    makes again is made again too (with its own image, unless that is newer as well), so it
-    names the new one; references by ID are rewritten to the name, which the new container
-    keeps. Outside a stack, a container elsewhere on the host that joins a planned one's
+    makes again is made again too (with its own image, unless that is newer as well, or its
+    tag names another image on the host already: then that one), so it names the new one;
+    references by ID are rewritten to the name, which the new container keeps. Outside a
+    stack, a container elsewhere on the host that joins a planned one's
     network refuses the update (its stack should be updated instead).
 
     One container (stack False) that cannot be updated raises UpdateError. In a stack,
@@ -354,11 +362,15 @@ def plan_update(
             try:
                 latest, why = newest_digest(api, info, ref, retry)
             except UpdateError as exc:
-                skip(name, str(exc))
+                if follows:
+                    notes.append(f"{name}: {exc}")
+                else:
+                    skip(name, str(exc))
                 if isinstance(exc, LookupRefused):
                     unchecked.append(name)
                 why = ""
         old_image = image_info(api, str(info.get("Image") or ""))
+        moved = False  # its tag names another image on the host already
         if latest is None and not follows:
             if why:
                 notes.append(f"{name}: {why}")
@@ -398,9 +410,35 @@ def plan_update(
                 )
             )
         else:
-            notes.append(
-                f"{name}: made again with its own image, since it uses {', '.join(follows)}."
-            )
+            local = image_info(api, ref) if ref is not None else {}
+            if ref is not None and not local:
+                raise UpdateError(
+                    f"{name}: it uses {', '.join(follows)}, so it must be made again, but "
+                    f"{ref} is no longer on the host. Pull it there first."
+                )
+            moved = bool(local.get("Id")) and local["Id"] != info.get("Image")
+            if moved and ref is not None:
+                if name in unchecked:  # its change says what happened to it
+                    unchecked.remove(name)
+                repository, _ = docker.utils.parse_repository_tag(ref)
+                notes.append(
+                    f"{name}: made again with the {ref} already on the host, since it uses "
+                    f"{', '.join(follows)}."
+                )
+                changes.append(
+                    Change(
+                        name=name,
+                        old=own_digest(old_image.get("RepoDigests"), repository),
+                        new=own_digest(local.get("RepoDigests"), repository) or local["Id"],
+                        old_ref=old_ref,
+                        new_ref=ref,
+                        old_version=image_version(old_image.get("Config"), repository),
+                    )
+                )
+            else:
+                notes.append(
+                    f"{name}: made again with its own image, since it uses {', '.join(follows)}."
+                )
         state = info.get("State") or {}
         grace = inventory.stop_timeout(info)
         originals.append(
@@ -427,7 +465,7 @@ def plan_update(
             )
         except PlanError as exc:
             raise UpdateError(f"{name}: {exc}") from None
-        if latest is not None:
+        if latest is not None or moved:
             body = without_image_defaults(body, old_image)
         if moving_to is not None:
             body["Image"] = moving_to
@@ -559,14 +597,22 @@ def plan_stack(
 
 
 def stack_names(api: Any, own: frozenset[str]) -> list[str]:
-    """Blocking. The Compose projects on this daemon, drydock's own left out."""
-    return sorted(
-        {
-            label
-            for c in api.containers(all=True, filters={"label": PROJECT_LABEL})
-            if c["Id"] not in own and (label := (c.get("Labels") or {}).get(PROJECT_LABEL))
-        }
-    )
+    """Blocking. The Compose projects on this daemon that have a member (as
+    stacks.discover finds them), drydock's own left out."""
+    names: set[str] = set()
+    images: dict[str, dict[str, Any]] = {}
+    for c in api.containers(all=True, filters={"label": PROJECT_LABEL}):
+        labels = c.get("Labels") or {}
+        project = labels.get(PROJECT_LABEL)
+        if not project or project in names or c["Id"] in own or labels.get(HELPER_LABEL):
+            continue
+        if labels.get(stacks.ONEOFF_LABEL, "False") == "True":
+            continue
+        if stacks.primary_name(c).endswith(OLD_SUFFIX):
+            continue
+        if stacks.set_at_create(labels, stacks.image_labels(api, c.get("ImageID"), images)):
+            names.add(project)
+    return sorted(names)
 
 
 def own_health_wait(info: dict[str, Any]) -> float:

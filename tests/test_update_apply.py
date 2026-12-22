@@ -232,11 +232,18 @@ def test_what_the_old_image_set_is_left_to_the_new_one() -> None:
         "HostConfig": {"Binds": []},
     }
     out = update_apply.without_image_defaults(body, image)
-    assert out["Env"] == ["SECRET=x"] and "Cmd" not in out
+    assert out["Env"] == ["SECRET=x"]
+    assert out["Cmd"] == body["Cmd"], "Docker gives no image's command beside an own entrypoint"
     assert out["Entrypoint"] == ["/my-entrypoint.sh"], "set by the container: kept"
     assert out["Labels"] == {"com.docker.compose.project": "a"}
     assert out["ExposedPorts"] == {"9000/tcp": {}}
     assert out["Image"] == "nginx:1.27" and out["HostConfig"] == {"Binds": []}
+    inherited = update_apply.without_image_defaults(
+        body | {"Entrypoint": ["/docker-entrypoint.sh"]}, image
+    )
+    assert "Entrypoint" not in inherited and "Cmd" not in inherited, "both the image's"
+    cleared = update_apply.without_image_defaults(body | {"Entrypoint": None}, image)
+    assert cleared["Entrypoint"] == [""] and cleared["Cmd"] == body["Cmd"], "stays cleared"
 
 
 def test_an_image_built_on_the_host_is_never_updated_from_a_registry() -> None:
@@ -312,6 +319,39 @@ def test_containers_that_share_a_network_are_made_again_together() -> None:
     # Alone: the others join the VPN's network, so it is refused.
     with pytest.raises(UpdateError, match="uses the network of c1111: update their stack instead"):
         plan_update(api, 1, [vpn], frozenset(), "1.47")
+
+
+def test_a_member_made_again_whose_tag_moved_on_the_host_is_a_change() -> None:
+    vpn, client = "1" * 64, "2" * 64
+    newer = {"Id": "sha256:" + "9" * 64, "RepoDigests": [f"private.example/app@{NEW}"]}
+
+    class Pulled(Api):
+        local = newer
+
+        def inspect_image(self, ref: str) -> dict[str, Any]:
+            if ref == "private.example/app:1":
+                if not self.local:
+                    raise docker.errors.NotFound("gone")
+                return self.local
+            return {"RepoDigests": [f"nginx@{OLD}"], "Config": {"Cmd": ["nginx"]}}
+
+        def _get(self, url: str, timeout: float) -> str:
+            if "private.example" in url:
+                raise docker.errors.APIError("x", response=type("R", (), {"status_code": 401})())
+            return url
+
+    joined = {"NetworkMode": f"container:{vpn}", "Binds": []}
+    app = inspect(client, image="private.example/app:1", HostConfig=joined)
+    api = Pulled({vpn: inspect(vpn), client: app})
+    planned = plan_update(api, 1, [vpn, client], frozenset(), "1.47", stack=True)
+    assert planned.plan is not None and len(planned.plan.images) == 1, "nothing pulled for it"
+    assert [(c.name, c.new) for c in planned.changes] == [("c1111", NEW), ("c2222", NEW)]
+    body = planned.plan.containers[1].body
+    assert body["Image"] == "private.example/app:1" and "Cmd" not in body, "the old default"
+    assert not any("Left alone" in note for note in planned.notes)
+    api.local = {}
+    with pytest.raises(UpdateError, match="is no longer on the host"):
+        plan_update(api, 1, [vpn, client], frozenset(), "1.47", stack=True)
 
 
 def test_a_stack_leaves_alone_what_cannot_be_updated() -> None:
@@ -406,7 +446,13 @@ def test_every_stack_is_named_once_and_drydocks_own_is_left_out() -> None:
                 {"Id": "2", "Labels": {project: "db"}},
                 {"Id": "3", "Labels": {project: "web"}},
                 {"Id": "4", "Labels": {project: "drydock"}},
+                # No members: a leftover of compose run, and an image's own label.
+                {"Id": "5", "Labels": {project: "ran", "com.docker.compose.oneoff": "True"}},
+                {"Id": "6", "Labels": {project: "built"}, "ImageID": "sha256:b"},
             ]
+
+        def inspect_image(self, image_id: str) -> dict[str, Any]:
+            return {"Config": {"Labels": {"com.docker.compose.project": "built"}}}
 
     assert update_apply.stack_names(Listing(), frozenset({"4"})) == ["db", "web"]
 
