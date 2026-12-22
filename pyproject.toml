@@ -1,6 +1,6 @@
 [project]
 name = "drydock"
-version = "0.4.1"
+version = "0.5.0"
 description = "Self-hosted backup and restore for Docker containers, volumes and Compose stacks"
 requires-python = ">=3.14"
 dependencies = [

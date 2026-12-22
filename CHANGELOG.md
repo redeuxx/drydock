@@ -2,6 +2,46 @@
 
 Notable changes to drydock. Versions follow [semantic versioning](https://semver.org/); release images are tagged `X.Y.Z` and `X.Y` (see [docs/development.md](docs/development.md#releases)).
 
+## 0.5.0 (2026-12-21)
+
+**Upgrading:** this version adds a table of image scans, a scan interval, and a notification target for alerts to the installation table, so copy the `drydock-data` volume first ([Upgrading](docs/operations.md#upgrading)). Drydock now scans the images your containers use once a day: it downloads about 7 GB of vulnerability databases into the data volume and needs internet access for them. With less than 9 GiB free there, it skips the download. To scan only when asked, change **Admin > Settings > Scan images for vulnerabilities** ([Security scans](docs/security-scans.md)).
+
+**Highlights:** a redesigned interface, vulnerability scans of your images, image versions everywhere, and schedules without cron.
+
+### New features
+- Security page under Docker: the known vulnerabilities in each image your containers use, found by Trivy and Grype, with fixed versions and a link to each advisory. Scans run daily by default, or on request for one host or one image. Admins are told, in the bell and through a notification target they choose, when a scan finds new critical or high ones.
+- Schedules without cron: pick days and a time, every few hours, or a day of the month, with cron still there. Jobs and update policies take up to 10 schedules each.
+- The Containers and Stacks pages show the version each image contains, and update runs show each container's version before and after. Notifications of an every-stack update list what each stack moved from and to.
+- The Containers page shows each container's last backup, and marks the ones with no backup schedule or a failed newest backup.
+- Admins download archives from the Backups page, which also filters by job, storage, or name.
+- The Stacks page has a search and a state filter.
+- Superadmins can reveal the secret key in Settings, so that another drydock can restore this one's archives.
+
+### Interface
+- A new design: navigation in a sidebar (a drawer on small screens), Ctrl+K to jump to any page, larger text in Atkinson Hyperlegible, and colour only where it shows a state. Pages use the screen's width up to 1920 pixels.
+- Settings, Users, Notification targets, and Audit log share an Admin menu.
+- Saving the settings says so, and an action refused for an old password says it was not completed once you have signed in again.
+
+### Improvements
+- Update runs that find nothing newer show as up to date, and no longer ring the bell or send a notification.
+- Update checks are spread over time and retry when a registry limits them. A run that could not ask a registry says so instead of ending as done, and the pages count the containers whose check failed.
+- A host is checked again after each update policy run.
+- Archives are written faster (about 500 instead of 310 MiB/s in our measurements), and busy pages do less work.
+
+### Fixes
+- A schedule in the hour the clocks skip runs once, and never hides another schedule's run.
+- Containers whose Compose labels come only from their image no longer appear as a stack.
+- Stack actions keep the page's filters.
+
+### Security
+- Only a superadmin changes the connection, or trusts a new host key, of a host that has hooks: an admin could have pointed a superadmin's hook at another machine.
+- Compose directories are resolved on the host before they are read, so a symbolic link in a project cannot bring files such as those in `/etc` into a backup.
+- A crafted archive can no longer unmask short secrets in a restore's run log.
+- Refused role checks are written to the server log.
+- rclone v1.76.1, for CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, and CVE-2026-97053, among others. Request addresses inside the container no longer hold storage settings.
+- age v1.4.0. Archives from earlier versions restore as before, and older versions of age can read new ones.
+- Debian updates of OpenSSL, zstd, glibc, and passwd, for CVE-2026-107494, CVE-2026-124709, CVE-2026-124851, CVE-2026-19499, CVE-2026-5435, and CVE-2026-150246.
+
 ## 0.4.1 (2026-11-16)
 
 0.4.0 never published images: its release scan failed on vulnerabilities published that day. Upgrade straight to 0.4.1; everything in the 0.4.0 notes below applies, including copying the `drydock-data` volume first.

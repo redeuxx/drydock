@@ -1,6 +1,6 @@
 {
   "name": "drydock-frontend",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "description": "Client code and stylesheet build for drydock. Only htmx.org and the Atkinson Hyperlegible fonts ship (vendored into the image); everything else is build tooling.",
   "license": "UNLICENSED",
