@@ -51,6 +51,8 @@ The user drydock logs in as can reach the Docker socket, which is root-equivalen
 
 The host key is pinned to that address and port. Changing either clears the trusted key, and the new endpoint has to be scanned and trusted again. If a host later presents a different key, including a key of another type (which fails key exchange, because drydock offers only the pinned key's algorithm), drydock refuses the connection, makes no Docker call, shows a host key mismatch on the host pages and writes a `host.hostkey_mismatch` audit event with the presented fingerprint. It does not retry until an admin trusts a key again. A changed host key after a reinstall is expected; treat one you cannot explain as an attack until proven otherwise.
 
+A host with jobs, update policies, or hooks cannot be deleted, nor can one an update or restore is working on, or still has to roll back. If a host with such a run is gone for good, disable it first, then delete it: what the run left on it is not put back.
+
 ## Container status
 
 The dashboard shows a card per host: containers by state, unhealthy containers by name, CPU and memory, images, volumes, networks and Compose stacks (all, some or none of their containers running). Every role sees the cards; only admins see each host's address and a link to its settings. Each card's memory is what its containers use, of the host's total. The counters open the containers page filtered to their state.
@@ -104,11 +106,11 @@ The local host's socket proxy allows `GET /events` for this (`EVENTS=1` in `comp
 Each host page has an **Alerts** card (admins): turn alerts on, and pick a notification target to tell besides the bell. With alerts on, drydock tells, once per change and again when it recovers:
 
 - a container becomes unhealthy (and healthy again);
-- a container exits with a nonzero code nobody asked for: an exit right after `docker stop`, `docker kill` or `docker compose down` (a kill within 30 seconds) does not count;
+- a container exits with a nonzero code nobody asked for: an exit right after `docker stop`, `docker kill`, or `docker compose down` (a kill at most 310 seconds before, since a stop timeout can be long) does not count, unless the container started again in between;
 - a container restarts 5 times within 10 minutes (and when it has been quiet for 10 minutes);
 - the host's event stream has failed for 5 minutes (and when it is back).
 
-Alerts come from the same container events as [Activity](#activity), so they need nothing more from the host. Containers a backup, restore or update is working on are left out: stopping and starting them is the run's job. Admins see alerts in the bell, which links to the host's containers; each is also in the audit log. What drydock last told is kept in memory, so after a restart an ongoing problem is told again when it next changes. Deleting a notification target removes it from the hosts that told it.
+Alerts come from the same container events as [Activity](#activity), so they need nothing more from the host. Containers a backup, restore, or update is working on are left out: stopping and starting them is the run's job. Only the recovery of a container told as unhealthy is still told, such as when an update fixes it. Admins see alerts in the bell, which links to the host's containers; each is also in the audit log. What drydock last told is kept in memory, so after a restart an ongoing problem is told again when it next changes. Deleting a notification target removes it from the hosts that told it.
 
 ## Helper containers
 

@@ -610,9 +610,14 @@ class Scanner:
                 if (
                     (host.id, None) in asked
                     or (host.id, row.id) in asked
-                    or row.scanned_at is None
-                    or (every is not None and began - row.scanned_at >= every)
-                    or (row.error is not None and began - row.scanned_at >= RETRY_AFTER)
+                    or (
+                        every is not None  # else only what was asked for
+                        and (
+                            row.scanned_at is None
+                            or began - row.scanned_at >= every
+                            or (row.error is not None and began - row.scanned_at >= RETRY_AFTER)
+                        )
+                    )
                 ):
                     due.append((host, row))
         if not due:
@@ -727,7 +732,8 @@ class Scanner:
         """Stores which images the host's containers use; its rows, detached. A new image
         ID of a reference scanned before (an updated image) starts from that scan's
         findings, unshown until it is scanned itself, so only what the update brought in
-        is told as new."""
+        is told as new. An image whose tag has moved on keeps the reference it had, so that
+        the update still finds it."""
         with self._sessions() as db, db.begin():
             rows = {
                 r.image_id: r
@@ -737,11 +743,13 @@ class Scanner:
             names = {e["image"][:500] for i, e in images.items() if i not in rows}
             last = dict(
                 db.execute(
-                    select(ImageScan.image, ImageScan.findings).where(
+                    select(ImageScan.image, ImageScan.findings)
+                    .where(
                         ImageScan.host_id == host_id,
                         ImageScan.scanned_at.is_not(None),
                         ImageScan.image.in_(names),
                     )
+                    .order_by(ImageScan.scanned_at)  # of two, the last scanned counts
                 ).all()
                 if names
                 else []
@@ -758,7 +766,8 @@ class Scanner:
                     row = ImageScan(host_id=host_id, image_id=image_id)
                     row.findings = last.get(entry["image"][:500], "[]")
                     db.add(row)
-                row.image = entry["image"][:500]
+                if not row.image or entry["image"] != image_id[7:19]:
+                    row.image = entry["image"][:500]
                 row.containers = json.dumps(entry["containers"])
                 kept.append(row)
             db.flush()

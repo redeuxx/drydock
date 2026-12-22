@@ -28,6 +28,7 @@ DEFAULT_TAIL = 500
 TIMEOUT = 15  # per Docker request
 THREADS = 4  # log reads at once, on threads of their own (never the routes' pool)
 CUT = " [cut: line longer than 16 KiB]"
+SKIPPED = "[cut: the rest of the output with this timestamp is not shown]"
 STREAMS = {1: "stdout", 2: "stderr"}
 HEADER = 8  # a multiplexed frame: stream, three zero bytes, payload size (big endian)
 
@@ -157,6 +158,12 @@ def parse(data: bytes, tty: bool, complete: bool, cursor: Cursor) -> Batch:
         previous = line.ns
         lines.append(line)
     kept, moved = after(lines, cursor)
+    if lines and not kept and not complete and cursor.ns:
+        # Lines already shown fill the whole answer (Docker splits a long line into pieces
+        # with one timestamp), so asking again would get the same. Go on just after them,
+        # with a line that says so: the page takes a new cursor only along with lines.
+        kept = [Line(cursor.ns, lines[-1].stream, SKIPPED)]
+        moved = Cursor(cursor.ns + 1, 0)
     return Batch(kept, moved, cut=not complete)
 
 

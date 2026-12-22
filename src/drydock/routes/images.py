@@ -38,7 +38,7 @@ from drydock.models import Host, Run
 from drydock.routes import containers as container_routes
 from drydock.routes.auth import client_ip
 from drydock.routes.containers import ACTION_ERRORS
-from drydock.routes.hosts import DOCKER_ERRORS, open_host, release
+from drydock.routes.hosts import DOCKER_ERRORS, open_host, read_error, release
 from drydock.security.rbac import Role, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.templating import filesize, is_htmx, render, see_other
@@ -97,7 +97,7 @@ def read_images(request: Request, host: Host, newer: set[str]) -> tuple[list[Ima
     try:
         handle = open_host(request, host, IMAGE_TIMEOUT)
     except DOCKER_ERRORS as exc:
-        return [], str(exc)
+        return [], read_error(exc)
     try:
         api = handle.client.api
         containers = api.containers(all=True)

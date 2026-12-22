@@ -651,6 +651,23 @@ async def test_one_image_is_scanned_when_asked_for(
     assert apis["one"].exported == [IMAGE_B]
     assert "--download-db-only" in (tmp_path / "calls.log").read_text(), "databases first"
 
+    # Another image that was never scanned waits until it is asked for itself.
+    admin.sql("UPDATE image_scans SET scanned_at = NULL WHERE image_id = ?", (IMAGE_A,))
+    apis["one"].exported.clear()
+    scanner._pass({(one, row.id)})
+    assert apis["one"].exported == [IMAGE_B]
+
+
+async def test_an_image_whose_tag_moved_keeps_its_name_for_its_successor(admin: Browser) -> None:
+    one = add_host(admin, "one")
+    record = admin.app.state.scans._record
+    record(one, {IMAGE_A: {"image": "nginx:1", "containers": []}})
+    admin.sql("UPDATE image_scans SET findings = '[1]', scanned_at = '2026-12-01 00:00:00'")
+    record(one, {IMAGE_A: {"image": IMAGE_A[7:19], "containers": []}})  # its tag was pulled anew
+    assert stored(admin)[(one, IMAGE_A)].image == "nginx:1"
+    record(one, {IMAGE_B: {"image": "nginx:1", "containers": []}})
+    assert stored(admin)[(one, IMAGE_B)].findings == "[1]", "compared with its predecessor"
+
 
 def test_asking_again_is_limited_per_host_and_image(monkeypatch) -> None:
     scanner = Scanner(None, None, None)  # type: ignore[arg-type]

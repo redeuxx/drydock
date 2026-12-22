@@ -6,8 +6,9 @@ For each host with alerts on (hosts.alerts_enabled), drydock tells the host's al
 
 - a container becomes unhealthy, and again when it is healthy;
 - a container dies with a nonzero exit code that nobody asked for: a die within KILL_GRACE
-  of a kill (docker stop, docker kill, compose down) is not one, and one container's are
-  told at most every RESTART_WINDOW (a loop's are the loop's alert);
+  of a kill (docker stop, docker kill, compose down) is not one, unless it started again in
+  between, and one container's are told at most every RESTART_WINDOW (a loop's are the
+  loop's alert);
 - a container restart-loops: RESTART_COUNT starts within RESTART_WINDOW, and again when
   it has been quiet for that long;
 - the host's event stream has failed for UNREACHABLE_AFTER, and again when it is back.
@@ -15,7 +16,8 @@ For each host with alerts on (hosts.alerts_enabled), drydock tells the host's al
   local host's proxy is on drydock's own machine.
 
 One alert per transition, never one per event. Containers that a backup, restore or update
-run holds are left out: stopping and starting them is the run's job. The state lives in
+run holds are left out: stopping and starting them is the run's job. Only the recovery of
+one told as unhealthy is still told (an update waits for it). The state lives in
 memory, so a restart of drydock forgets what it last told.
 """
 
@@ -104,7 +106,10 @@ class Watch:
         if event.action == "kill":
             state.killed_at = at
             return []
-        if self._busy(event.container_id, name):
+        if event.action == "start":
+            state.killed_at = -1e18  # what was asked for is over: a later die is its own
+        recovers = state.unhealthy and event.health == "healthy"
+        if self._busy(event.container_id, name) and not recovers:
             return []
         alerts: list[Alert] = []
         if event.action == "health_status" and event.health in ("unhealthy", "healthy"):

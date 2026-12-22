@@ -85,6 +85,26 @@ def test_containers_a_run_holds_are_left_out() -> None:
     assert kinds(watch.event(ev("die", 3, exit_code=1, cid=other))) == ["died"]
 
 
+def test_a_recovery_during_a_run_is_told_and_the_next_outage_too() -> None:
+    held = False
+    watch = Watch(lambda cid, name: held)
+    assert kinds(watch.event(ev("health_status", 1, health="unhealthy"))) == ["unhealthy"]
+    held = True  # an update makes it again and waits for it to be healthy
+    new = "b" * 64
+    assert kinds(watch.event(ev("health_status", 2, health="healthy", cid=new))) == ["healthy"]
+    held = False
+    again = watch.event(ev("health_status", 3, health="unhealthy", cid=new))
+    assert kinds(again) == ["unhealthy"]
+
+
+def test_a_crash_soon_after_a_restart_alerts() -> None:
+    watch = Watch(lambda cid, name: False)
+    watch.event(ev("kill", 10))
+    assert watch.event(ev("die", 11, exit_code=143)) == [], "docker restart stops it"
+    assert watch.event(ev("start", 12)) == []
+    assert kinds(watch.event(ev("die", 15, exit_code=1))) == ["died"]
+
+
 async def test_a_run_holds_a_container_by_its_id_or_its_name(admin: Browser) -> None:
     dispatcher = admin.app.state.dispatcher
     assert not dispatcher.holds(CID, "web")

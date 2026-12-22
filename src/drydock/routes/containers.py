@@ -47,7 +47,7 @@ from drydock.models import (
     utcnow,
 )
 from drydock.routes.auth import client_ip
-from drydock.routes.hosts import DOCKER_ERRORS, open_host, release, target
+from drydock.routes.hosts import DOCKER_ERRORS, open_host, read_error, release, target
 from drydock.security.rbac import Role, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.templating import is_htmx, render, see_other
@@ -575,7 +575,7 @@ def run_actions(
     try:
         handle = open_host(request, host, ACTION_TIMEOUT)
     except DOCKER_ERRORS as exc:
-        return every(str(exc))
+        return every(read_error(exc))
     try:
         api = handle.client.api
         own = inventory.own_ids(api)

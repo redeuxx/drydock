@@ -24,7 +24,7 @@ import docker.errors
 import requests
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from drydock import audit
@@ -32,7 +32,15 @@ from drydock.db import get_db
 from drydock.hosts import client as docker_client
 from drydock.hosts import inventory, ssh
 from drydock.hosts.manager import HostManager, HostUnavailable
-from drydock.models import Hook, Host, Job, NotificationTarget, UpdatePolicy, utcnow
+from drydock.hosts.status import NOT_CONNECTED, error_text
+from drydock.jobs.dispatcher import (
+    ACTIVE_STATUSES,
+    JOURNALED_KINDS,
+    journal_host,
+    json_object,
+    needs_rollback,
+)
+from drydock.models import Hook, Host, Job, NotificationTarget, Run, UpdatePolicy, utcnow
 from drydock.routes.auth import FormStr, client_ip
 from drydock.security.rbac import Role, has_recent_auth, require_recent_auth, require_role
 from drydock.security.sessions import Auth
@@ -347,6 +355,27 @@ def open_host(request: Request, host: Host, timeout: float) -> docker_client.Doc
     return docker_client.open_client(manager(request).docker_url(host), timeout=timeout)
 
 
+def read_error(exc: BaseException) -> str:
+    """One of DOCKER_ERRORS for every role: a tunnel's own error can name the host's
+    address and user, which only admins see."""
+    return NOT_CONNECTED if isinstance(exc, HostUnavailable) else error_text(exc)
+
+
+def run_on(db: Session, host_id: int) -> int | None:
+    """The ID of an update or restore that is active on the host, or was interrupted with
+    its rollback still to do; None without one. Backups belong to a job, which keeps its
+    host from being deleted."""
+    unfinished = and_(Run.kind.in_(JOURNALED_KINDS), Run.status == "interrupted")
+    for run in db.scalars(select(Run).where(or_(Run.status.in_(ACTIVE_STATUSES), unfinished))):
+        journal = json_object(run.restore_originals_json)
+        if run.status == "interrupted" and not needs_rollback(journal):
+            continue
+        chosen = json_object(run.plan).get("update" if run.kind == "update" else "choice")
+        if host_id in (journal_host(journal), journal_host(chosen)):
+            return run.id
+    return None
+
+
 # LIST AND CREATE
 
 
@@ -477,6 +506,7 @@ def update_host(
         return edit_page(request, auth, host, 422, form=form, errors=errors)
     before, endpoint = summary(host), (host.address, host.port)
     connection = {field: getattr(host, field) for field in CONNECTION}
+    enabled_before = host.enabled
     apply(host, form)
     moved = [field for field in CONNECTION if getattr(host, field) != connection[field]]
     if moved and auth.user.role < Role.superadmin:
@@ -510,7 +540,8 @@ def update_host(
         details=details,
     )
     db.commit()
-    reload(request, host.id)
+    if moved or host.enabled != enabled_before:  # a reload drops the tunnel runs are using
+        reload(request, host.id)
     return see_other(request, f"/hosts/{host.id}")
 
 
@@ -569,6 +600,16 @@ def delete_host(
         error = (
             f"Hooks are bound to this host: {', '.join(bound)}. A superadmin must delete them"
             " first."
+        )
+        return edit_page(request, auth, get_host(db, host_id), 409, error=error)
+    # Without its host a run could not put back what it has stopped. A disabled host goes
+    # all the same: one that is gone for good never finishes a rollback.
+    if host.enabled and (run_id := run_on(db, host.id)) is not None:
+        db.rollback()
+        error = (
+            f"Run #{run_id} still works on this host. Wait for it to end, or cancel it. If the"
+            " host is gone for good, disable it first, then delete it; what the run left there"
+            " is not put back."
         )
         return edit_page(request, auth, get_host(db, host_id), 409, error=error)
     audit.record(
@@ -824,7 +865,8 @@ def host_containers(
         with open_host(request, host, INVENTORY_TIMEOUT) as handle:
             groups = inventory.list_inventory(handle.client, manager(request).instance_id)
     except DOCKER_ERRORS as exc:
-        error = str(exc) or type(exc).__name__
+        admin = auth.user.role >= Role.admin
+        error = (str(exc) or type(exc).__name__) if admin else read_error(exc)
     return render(
         request,
         "hosts/containers.html",

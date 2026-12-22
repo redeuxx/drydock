@@ -161,6 +161,22 @@ def test_read_stops_at_the_byte_cap() -> None:
     assert len(batch.lines) == logs.MAX_BYTES // len(line)
 
 
+def test_one_timestamp_that_fills_the_answer_does_not_stop_the_log() -> None:
+    piece = frame(1, stamped(T0, "z" * 1000))
+    later = frame(1, stamped(T1, "later"))
+
+    def poll(cursor: Cursor, data: bytes) -> logs.Batch:
+        return logs.read(FakeApi([data]), "a" * 64, False, 100, cursor, limit=5 * len(piece))
+
+    first = poll(Cursor(), piece * 20 + later)
+    assert len(first.lines) == 5 and first.cursor == Cursor(T0_NS, 5)
+    second = poll(first.cursor, piece * 20 + later)
+    assert second.lines == [Line(T0_NS, "stdout", logs.SKIPPED)]
+    assert second.cursor.ns == T0_NS + 1, "since is now after every piece"
+    third = poll(second.cursor, later)
+    assert third.lines == [Line(T1_NS, "stdout", "later")] and third.cursor == Cursor(T1_NS, 1)
+
+
 # THE PAGE AND ITS LINES
 
 

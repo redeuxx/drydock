@@ -8,6 +8,8 @@ import pytest
 from markupsafe import escape
 
 from drydock.hosts import ssh
+from drydock.hosts.manager import HostUnavailable
+from drydock.models import Run
 from tests.conftest import PASSWORD, Browser, add_user
 from tests.docker_support import KEY_MARKERS
 
@@ -301,6 +303,52 @@ async def test_delete(admin: Browser) -> None:
     assert (await admin.get(f"/hosts/{host_id}")).status_code == 404
 
 
+async def test_only_a_changed_connection_reloads_the_host(admin: Browser, monkeypatch) -> None:
+    host_id = host_id_from(await admin.post("/hosts", SSH_FORM))
+    reloaded = []
+
+    async def reload(host_id: int) -> None:
+        reloaded.append(host_id)
+
+    monkeypatch.setattr(admin.app.state.hosts, "reload", reload)
+    for changes, count in (({"name": "r2"}, 0), ({"username": "other"}, 1), ({"enabled": ""}, 2)):
+        form = SSH_FORM | {"name": "r2"} | changes
+        if count == 2:
+            form["username"] = "other"
+        assert (await admin.post(f"/hosts/{host_id}", form)).status_code == 303
+        assert reloaded == [host_id] * count, changes
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "plan", "journal"),
+    [
+        ("update", "running", {"update": {"host_id": 1}}, {}),
+        ("restore", "queued", {"choice": {"host_id": 1}}, {}),
+        ("update", "interrupted", {}, {"host_id": 1, "originals": [{"id": "a"}]}),
+    ],
+)
+async def test_a_host_a_run_works_on_is_deleted_only_once_disabled(
+    admin: Browser, kind: str, status: str, plan: dict, journal: dict
+) -> None:
+    host_id = host_id_from(await admin.post("/hosts", LOCAL_FORM | {"enabled": "1"}))
+    other = host_id_from(await admin.post("/hosts", LOCAL_FORM | {"name": "other", "enabled": "1"}))
+    assert host_id == 1
+    with admin.app.state.sessionmaker() as db, db.begin():
+        db.add(
+            Run(
+                kind=kind,
+                status=status,
+                plan=json.dumps(plan),
+                restore_originals_json=json.dumps(journal),
+            )
+        )
+    assert (await admin.post(f"/hosts/{other}/delete")).status_code == 303, "not its host"
+    refused = await admin.post(f"/hosts/{host_id}/delete")
+    assert refused.status_code == 409 and "still works on this host" in refused.text
+    assert (await admin.post(f"/hosts/{host_id}", LOCAL_FORM)).status_code == 303
+    assert (await admin.post(f"/hosts/{host_id}/delete")).status_code == 303
+
+
 # RECENT AUTH AND ROLES
 
 
@@ -338,6 +386,23 @@ async def test_hosts_are_admin_only_but_the_inventory_is_not(admin: Browser, rol
     assert inventory.status_code == 200
     assert 'id="inventory"' in inventory.text
     assert f'href="/hosts/{host_id}"' not in inventory.text
+
+
+async def test_only_admins_see_a_tunnels_own_error(admin: Browser, monkeypatch) -> None:
+    host_id = host_id_from(await admin.post("/hosts", SSH_FORM))
+
+    def docker_url(host) -> str:
+        raise HostUnavailable("Connect call failed ('203.0.113.9', 22)")
+
+    monkeypatch.setattr(admin.app.state.hosts, "docker_url", docker_url)
+    inventory = f"/hosts/{host_id}/containers"
+    assert "203.0.113.9" in (await admin.get(inventory)).text
+    await add_user(admin, "watcher", "viewer")
+    await admin.login("watcher")
+    for path in (inventory, f"/images?host={host_id}"):
+        page = await admin.get(path)
+        assert "203.0.113.9" not in page.text, path
+        assert "Drydock is not connected to this host." in page.text, path
 
 
 # HOST KEY TRUST
