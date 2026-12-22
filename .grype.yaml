@@ -69,37 +69,41 @@ ignore:
     fix-state: wont-fix
     package: {name: libsqlite3-0, type: deb}
     reason: sqlite session changeset apply; Python's sqlite3 module exposes no session API (re-checked 2026-12-07)
+  # sqlite: command injection in the sqlite3 shell's .recover output, and two FTS5 heap
+  # overflows (NEAR queries, and prefix MATCH on a crafted index). The shell is not in the
+  # image, and drydock has no FTS5 tables, runs no MATCH, and opens only its own database.
+  # expires 2027-01-31
+  - vulnerability: CVE-2026-119586
+    fix-state: wont-fix
+    package: {name: libsqlite3-0, type: deb}
+    reason: sqlite3 shell .recover; the shell is not installed
+  - vulnerability: CVE-2026-154739
+    fix-state: wont-fix
+    package: {name: libsqlite3-0, type: deb}
+    reason: sqlite FTS5 NEAR query; drydock has no FTS5 tables and runs no MATCH
+  - vulnerability: CVE-2026-154740
+    fix-state: wont-fix
+    package: {name: libsqlite3-0, type: deb}
+    reason: sqlite FTS5 prefix MATCH on a crafted index; drydock has no FTS5 tables and opens only its own database
 
   # DEBIAN 13 BASE PACKAGES, GRYPE ONLY (Trivy rates these MEDIUM from vendor scores; Grype
   # uses NVD's HIGH)
 
-  # glibc (libc6, libc-bin 2.41-12+deb13u4; trixie-security has nothing newer), all three
-  # <no-dsa> for trixie. upstream-name glibc matches both binary packages.
-  # strfmon/strfmon_l overflow with right-justified padding: nothing in the image imports
-  # strfmon, CPython has no binding, and age and rclone are static Go binaries.
+  # glibc (libc6, libc-bin 2.41-12+deb13u6; trixie has nothing newer).
+  # catopen accepts a path in LANG. Only glibc itself refers to catopen in the image, and
+  # drydock's environment and its children's are not attacker-controlled.
   # expires 2027-01-31
-  - vulnerability: CVE-2026-19499
+  - vulnerability: CVE-2026-146837
     fix-state: wont-fix
     package: {upstream-name: glibc, type: deb}
-    reason: glibc strfmon; no binary or library in the image calls it
-  # ns_printrr/ns_printrrf/fp_nquery TSIG printing overflow in libresolv: deprecated debugging
-  # functions nothing imports; only libnss_hesiod links libresolv, and nsswitch.conf does not
-  # use hesiod.
+    reason: glibc catopen LANG traversal; nothing in the image calls catopen
+  # wcrtomb and wcsrtombs overflow in a CP1255 locale (yi_US). The image has only C, C.utf8,
+  # and POSIX, on a read-only root filesystem.
   # expires 2027-01-31
-  - vulnerability: CVE-2026-5435
+  - vulnerability: CVE-2026-146838
     fix-state: wont-fix
     package: {upstream-name: glibc, type: deb}
-    reason: glibc libresolv record-printing debug functions; nothing in the image calls them
-  # gettext LANGUAGE path traversal loads an attacker's .mo file (unfixed upstream and in
-  # sid). It needs an attacker-set LANGUAGE and a non-C locale. Drydock's environment is fixed
-  # by compose.yaml, its children (age, rclone, version probes) get explicit minimal envs, and
-  # the image has only C, C.utf8 and POSIX on a read-only rootfs, under which glibc ignores
-  # LANGUAGE (tested in the image).
-  # expires 2027-01-31
-  - vulnerability: CVE-2026-84243
-    fix-state: wont-fix
-    package: {upstream-name: glibc, type: deb}
-    reason: glibc gettext LANGUAGE traversal; environment not attacker-controlled and only C locales installed
+    reason: glibc CP1255 MB_CUR_MAX; only C locales are installed
   # gcc-14 runtime (gcc-14-base, libgcc-s1, libstdc++6 14.2.0-19), fixed only in forky/sid.
   # Only apt links libstdc++, and drydock never runs apt; the drydock process loads only the
   # libgcc_s unwinder (for the Rust wheels), which neither CVE touches.
@@ -133,16 +137,53 @@ ignore:
     fix-state: wont-fix
     package: {name: perl-base, type: deb}
     reason: perl Pod::Text nested =over loop; Pod::Text not installed and drydock never runs perl
-
-  # SCANNER BINARIES (drydock/scans.py), ALSO EXCEPTED IN .trivyignore.yaml
-
-  # Grype v0.122.1 (the latest release) reads ar archives (.deb files inside a scanned image)
-  # with blakesmith/ar, which trusts a negative member size. A crafted image can only crash
-  # or hang that one grype process: it runs unprivileged in drydock's container, is killed
-  # after its timeout, and drydock reports the image's scan as failed. fix-state: not-fixed
-  # lapses by itself once a fixed version exists.
+  # perl: Module::Load loads files outside @INC and evaluates crafted names (both critical),
+  # and CPAN::Meta::YAML takes quadratic time. The advisories name perl, but Debian ships
+  # these modules in perl-modules-5.40, which is not installed (no Module/Load.pm or
+  # CPAN/Meta in the image), and drydock never runs perl.
   # expires 2027-01-31
-  - vulnerability: GHSA-8r27-mm5g-38ww
+  - vulnerability: CVE-2026-151128
     fix-state: not-fixed
-    package: {name: github.com/blakesmith/ar, type: go-module}
-    reason: blakesmith/ar negative member size; at worst one grype scan of a crafted image fails
+    package: {name: perl-base, type: deb}
+    reason: perl Module::Load load_remote code injection; module not installed and drydock never runs perl
+  - vulnerability: CVE-2026-151129
+    fix-state: not-fixed
+    package: {name: perl-base, type: deb}
+    reason: perl Module::Load path escape; module not installed and drydock never runs perl
+  - vulnerability: CVE-2026-148636
+    fix-state: not-fixed
+    package: {name: perl-base, type: deb}
+    reason: perl CPAN::Meta::YAML quadratic time; module not installed and drydock never runs perl
+
+  # GO CODE IN UPSTREAM RELEASE BINARIES, EXCEPTED BY CVE IN .trivyignore.yaml
+
+  # Grype names these by Go advisory. Go or golang.org/x/net has the fix, but no release of
+  # the tool does yet, so each entry is limited to the binary it was checked for.
+  # GO-2026-7051 is CVE-2026-97044: rclone v1.76.1, Trivy v0.77.0, and Grype v0.124.0. The
+  # scanners connect only to their fixed database hosts; rclone connects to the server a
+  # superadmin entered, which could at worst slow it down: calls time out, and a transfer
+  # runs until it is cancelled.
+  # expires 2027-01-31
+  - vulnerability: GO-2026-7051
+    package: {type: go-module, location: "/opt/rclone/rclone"}
+    reason: IDNA conversion of long host names; scanner hosts are fixed, and a superadmin's server could at worst slow rclone down
+  - vulnerability: GO-2026-7051
+    package: {type: go-module, location: "/opt/trivy/trivy"}
+    reason: IDNA conversion of long host names; scanner hosts are fixed, and a superadmin's server could at worst slow rclone down
+  - vulnerability: GO-2026-7051
+    package: {type: go-module, location: "/opt/grype/grype"}
+    reason: IDNA conversion of long host names; scanner hosts are fixed, and a superadmin's server could at worst slow rclone down
+  # Trivy v0.77.0 is built with Go 1.27.4. It runs as a client, one process per scan, killed
+  # after its timeout with Go's memory limit set (drydock/scans.py): it serves no HTTP and
+  # proxies nothing. GO-2026-7037 is CVE-2026-97048, GO-2026-7038 is CVE-2026-97050, and
+  # GO-2026-7052 is CVE-2026-97047 (which Trivy does not rate high).
+  # expires 2027-01-31
+  - vulnerability: GO-2026-7037
+    package: {name: stdlib, type: go-module, location: "/opt/trivy/trivy"}
+    reason: MIME header parameters in form parsing and ReverseProxy; trivy serves no HTTP
+  - vulnerability: GO-2026-7038
+    package: {name: stdlib, type: go-module, location: "/opt/trivy/trivy"}
+    reason: encoding/json error values; at worst one trivy scan of a crafted image is slow or fails
+  - vulnerability: GO-2026-7052
+    package: {name: stdlib, type: go-module, location: "/opt/trivy/trivy"}
+    reason: ReverseProxy trailers; trivy runs no reverse proxy

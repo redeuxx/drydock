@@ -1,7 +1,6 @@
 # High and critical findings in the drydock image that cannot be fixed yet, each with
-# why drydock is not exposed and a date after which the scan fails on it again. The release
-# workflow scans the image with Trivy (.forgejo/workflows/release.yml); anything not listed
-# here fails the release.
+# why drydock is not exposed and a date after which the scan fails on it again. The scan runs
+# locally before every release (docs/development.md); anything not listed here fails it.
 #
 # Review an entry before its date: drop it when a fixed package or release exists, or
 # extend it with a fresh statement. Never extend one without re-reading the advisory.
@@ -65,34 +64,92 @@ vulnerabilities:
     statement: sqlite session changeset apply; Python's sqlite3 module exposes no session API (re-checked 2026-12-07)
     expired_at: 2027-01-06
 
+  # sqlite: command injection in the sqlite3 shell's .recover output, and two FTS5 heap
+  # overflows (NEAR queries, and prefix MATCH on a crafted index). The shell is not in the
+  # image, and drydock has no FTS5 tables, runs no MATCH, and opens only its own database.
+  - id: CVE-2026-119586
+    statement: sqlite3 shell .recover; the shell is not installed
+    expired_at: 2027-01-31
+  - id: CVE-2026-154739
+    statement: sqlite FTS5 NEAR query; drydock has no FTS5 tables and runs no MATCH
+    expired_at: 2027-01-31
+  - id: CVE-2026-154740
+    statement: sqlite FTS5 prefix MATCH on a crafted index; drydock has no FTS5 tables and opens only its own database
+    expired_at: 2027-01-31
+  # dpkg: symlink traversal when dpkg-source unpacks a 3.0 (quilt) source package.
+  # dpkg-source is in dpkg-dev, which is not installed, and drydock never unpacks packages.
+  - id: CVE-2026-91094
+    statement: dpkg-source quilt unpacking; dpkg-dev is not installed
+    expired_at: 2027-01-31
+
   # GO STANDARD LIBRARY IN UPSTREAM RELEASE BINARIES, NO FIXED RELEASE YET
 
-  # age v1.3.2 (Go 1.27.0) is the latest release. age and its batchpass plugin only
-  # encrypt and decrypt through pipes: no TLS, HTTP, HTTP/2 or certificate checks.
+  # age v1.4.0, the latest release, is still built with Go 1.27.0. age and its batchpass
+  # plugin only encrypt and decrypt through pipes: no TLS, HTTP, certificate checks, host
+  # names, MIME, or JSON.
   - id: CVE-2026-111943
     paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
-    statement: crypto/x509 intermediate denylist; age verifies no certificates
-    expired_at: 2026-12-31
+    statement: crypto/x509 intermediate denylist; age verifies no certificates (re-checked 2026-12-21)
+    expired_at: 2027-01-31
   - id: CVE-2026-78667
     paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
-    statement: net/http Range parsing in file servers; age serves no HTTP
-    expired_at: 2026-12-31
+    statement: net/http Range parsing in file servers; age serves no HTTP (re-checked 2026-12-21)
+    expired_at: 2027-01-31
   - id: CVE-2026-78669
     paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
-    statement: HTTP/2 SETTINGS flood; age speaks no HTTP/2
-    expired_at: 2026-12-31
+    statement: HTTP/2 SETTINGS flood; age speaks no HTTP/2 (re-checked 2026-12-21)
+    expired_at: 2027-01-31
   - id: CVE-2026-97031
     paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
-    statement: crypto/tls ECH server memory use; age runs no TLS server
-    expired_at: 2026-12-31
+    statement: crypto/tls ECH server memory use; age runs no TLS server (re-checked 2026-12-21)
+    expired_at: 2027-01-31
+  - id: CVE-2026-97044
+    paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
+    statement: IDNA conversion of long host names; age resolves no host names
+    expired_at: 2027-01-31
+  - id: CVE-2026-97048
+    paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
+    statement: MIME header parameters; age parses no MIME
+    expired_at: 2027-01-31
+  - id: CVE-2026-97049
+    paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
+    statement: multipart Content-Disposition; age parses no multipart
+    expired_at: 2027-01-31
+  - id: CVE-2026-97050
+    paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
+    statement: encoding/json error values; age decodes no JSON
+    expired_at: 2027-01-31
+  - id: CVE-2026-97053
+    paths: ["opt/age/age", "opt/age/age-plugin-batchpass"]
+    statement: net/http client with an https proxy; age sends no HTTP
+    expired_at: 2027-01-31
 
-  # SCANNER BINARIES (drydock/scans.py), NO FIXED RELEASE YET
+  # rclone v1.76.1, Trivy v0.77.0, and Grype v0.124.0, each the latest release, carry a
+  # golang.org/x/net before 0.64.0: a very long Unicode host name takes excessive CPU to
+  # convert. The scanners connect only to their fixed database hosts. rclone connects to the
+  # server a superadmin entered; that server could at worst redirect to such a name and
+  # slow rclone down: calls time out, and a transfer runs until it is cancelled.
+  - id: CVE-2026-97044
+    paths: ["opt/rclone/rclone", "opt/trivy/trivy", "opt/grype/grype"]
+    statement: IDNA conversion of long host names; scanner hosts are fixed, and a superadmin's server could at worst slow rclone down
+    expired_at: 2027-01-31
 
-  # Grype v0.122.1 (the latest release) reads ar archives (.deb files inside a scanned image)
-  # with blakesmith/ar, which trusts a negative member size. A crafted image can only crash
-  # or hang that one grype process: it runs unprivileged in drydock's container, is killed
-  # after its timeout, and drydock reports the image's scan as failed.
-  - id: GHSA-8r27-mm5g-38ww
-    paths: ["opt/grype/grype"]
-    statement: blakesmith/ar negative member size; at worst one grype scan of a crafted image fails
+  # Trivy v0.77.0 is built with Go 1.27.4. It runs as a client, one process per scan, killed
+  # after its timeout with Go's memory limit set (drydock/scans.py): it serves no HTTP and
+  # parses no forms, and it fetches its databases over https only.
+  - id: CVE-2026-97048
+    paths: ["opt/trivy/trivy"]
+    statement: MIME header parameters in form parsing and ReverseProxy; trivy serves no HTTP
+    expired_at: 2027-01-31
+  - id: CVE-2026-97049
+    paths: ["opt/trivy/trivy"]
+    statement: multipart form parsing; trivy serves no HTTP
+    expired_at: 2027-01-31
+  - id: CVE-2026-97050
+    paths: ["opt/trivy/trivy"]
+    statement: encoding/json error values; at worst one trivy scan of a crafted image is slow or fails
+    expired_at: 2027-01-31
+  - id: CVE-2026-97053
+    paths: ["opt/trivy/trivy"]
+    statement: https proxy and an unencrypted request to the same host; trivy requests only https
     expired_at: 2027-01-31

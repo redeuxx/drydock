@@ -42,8 +42,8 @@ npm audit
 
 # Image scans with Trivy and Grype, on fresh amd64 and arm64 builds. Every one must exit 0.
 # They run only here: the release workflow does not scan.
-TRIVY=docker.io/aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
-GRYPE=docker.io/anchore/grype:v0.121.2@sha256:6a36234da13f9faa327306ac0b3dab3405cfa2b4eb20c8f904125a8707863913
+TRIVY=docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+GRYPE=docker.io/anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
 docker run --rm --privileged "$(sed -n 's/^  BINFMT: //p' .forgejo/workflows/release.yml)" --install arm64
 docker build -q -t drydock:scan .
 docker buildx build -q --platform linux/arm64 --load -t drydock:scan-arm64 .
