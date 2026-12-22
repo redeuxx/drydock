@@ -22,6 +22,7 @@ from typing import Any
 import docker
 import pytest
 import requests
+from docker.types import Mount
 
 from drydock.archive import manifest as m
 from drydock.archive import verify
@@ -31,6 +32,7 @@ from drydock.crypto import Crypto
 from drydock.engine import capture, compose_files
 from drydock.hosts import client as docker_client
 from drydock.hosts import helper
+from drydock.restore.verify import InnerTarGuard
 from tests.docker_support import (
     TEST_INSTANCE,
     TEST_LABEL,
@@ -1018,7 +1020,7 @@ def test_copy_first_archives_the_same_data_and_resumes_before_reading_it(
         assert listing(copied[name]) == listing(plain[name]), name
     tree = listing(plain["binds/0.tar"])
     assert {tree["./hard"][0], tree["./sub/f"][0]} == {tarfile.REGTYPE, tarfile.LNKTYPE}
-    assert tree["./fifo"][0] == tarfile.FIFOTYPE
+    assert "./fifo" not in tree and "./link" in tree  # a restore refuses a FIFO
     assert tree["./suid"][3] == 0o4755 and tree["./sub/f"][1:3] == (101, 102)
     # Measured before anything stopped; the containers run again before the data is read.
     order = [line for line in lines if not line.startswith(("Skipped", "Archive"))]
@@ -1146,3 +1148,165 @@ def test_the_space_check_counts_a_sparse_file_at_its_full_size(dind, tmp_path: P
     (measured,) = [line for line in lines if line.startswith("Copy on the host first:")]
     assert measured.startswith("Copy on the host first: 3.0 GiB of data"), measured
     assert helpers_left(handle.client, TEST_INSTANCE) == []
+
+
+# WHAT A RESTORE WOULD REFUSE
+
+
+def tar_of(*entries: tuple[str, bytes, bytes, str]) -> bytes:
+    """A tar of (name, type, data, linkname) entries."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        for name, kind, data, linkname in entries:
+            info = tarfile.TarInfo(name)
+            info.type, info.size, info.linkname = kind, len(data), linkname
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def stream(*chunks: bytes) -> Iterator[bytes]:
+    yield from chunks
+
+
+VOLUME = tar_of(
+    ("./", tarfile.DIRTYPE, b"", ""),
+    ("./a", tarfile.REGTYPE, b"x" * 2000, ""),
+    ("./b", tarfile.REGTYPE, b"last", ""),
+)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        VOLUME[:1500],  # a file that shrank: the daemon still ends its answer as usual
+        VOLUME[: 4 * 512 + 2048],  # whole entries, but no end marker
+        b"",
+        VOLUME + b'{"message":"export failed"}'.ljust(512),
+    ],
+    ids=["mid-file", "no-end", "empty", "trailing"],
+)
+def test_a_data_stream_cut_short_fails_the_backup(data: bytes) -> None:
+    _, log = collect()
+    with pytest.raises(capture.CaptureError, match=r"Volume db .*not kept"):
+        list(capture.restorable(stream(data), "dir", "Volume db", log))
+
+
+def test_device_files_are_left_out_of_a_volume_with_a_note() -> None:
+    """They hold no data, and a restore refuses an archive that has one."""
+    data = tar_of(
+        ("./", tarfile.DIRTYPE, b"", ""),
+        ("./" + "n" * 150, tarfile.FIFOTYPE, b"", ""),
+        ("./hard", tarfile.LNKTYPE, b"", "./" + "n" * 150),
+        ("./null", tarfile.CHRTYPE, b"", ""),
+        ("./kept", tarfile.REGTYPE, b"data", ""),
+    )
+    lines, log = collect()
+    for step in (1, 700, len(data)):
+        chunks = stream(*(data[i : i + step] for i in range(0, len(data), step)))
+        saved = b"".join(capture.restorable(chunks, "dir", "Volume db", log))
+        assert list(inner(saved)) == [".", "./kept"]
+        assert inner_file(saved, "./kept") == b"data"
+        guard = InnerTarGuard("dir")
+        guard.feed(saved)
+        guard.close()
+    assert len(lines) == 3 and "'./hard', './null'" in lines[0]
+    # A whole stream is passed on as it is.
+    assert b"".join(capture.restorable(stream(VOLUME), "dir", "Volume db", log)) == VOLUME
+    assert len(lines) == 3
+
+
+@needs_dind
+def test_hard_links_to_a_symlink_are_saved_and_can_be_restored(dind) -> None:
+    """cp -al and rsync -H make them: Docker sends each further name as a hard link."""
+    handle, box, root = dind
+    sh(box, 'mkdir "$1/from" "$1/to" && ln -s /etc/passwd "$1/from/a"', root)
+    sh(box, 'ln "$1/from/a" "$1/from/b"', root)
+    _, log = collect()
+    owner = uuid.uuid4().hex
+    mounts = [Mount("/from", f"{root}/from", type="bind"), Mount("/to", f"{root}/to", type="bind")]
+    with helper.helper(handle.client, DEFAULT_HELPER_IMAGE, owner, mounts=mounts) as data_box:
+        source = capture.archive_stream(data_box, "/from/.")
+        saved = b"".join(capture.restorable(source, "dir", "Bind from", log))
+        with tarfile.open(fileobj=io.BytesIO(saved)) as tar:
+            assert sorted(m.type for m in tar if m.name != ".") == [
+                tarfile.LNKTYPE,
+                tarfile.SYMTYPE,
+            ]
+        guard = InnerTarGuard("dir")
+        checked = guard.feed(saved)
+        guard.close()
+        assert data_box.put_archive("/to", checked)
+    listed = sh(box, 'readlink "$1/to/a"; readlink "$1/to/b"; stat -c %h "$1/to/a"', root)
+    assert listed.split() == ["/etc/passwd", "/etc/passwd", "2"]
+
+
+def test_an_image_that_lost_its_tag_is_exported_by_its_id() -> None:
+    """The tag names another image after a pull without a recreate."""
+    image_id = "sha256:" + "c" * 64
+    plan = capture.Plan(images={image_id: {"Os": "linux", "RepoTags": []}})
+    plan.image_refs[image_id] = ["web:latest"]
+    _, log = collect()
+    args = (None, plan, {"image"}, job("image"), threading.Event(), log)
+    [(entry, _)] = capture.image_entries(*args)
+    assert entry.refs == [] and entry.saved
+    api = RecordingAPI()
+    list(capture.image_stream(api, entry, "1.47"))
+    assert api.calls[0][1]["params"]["names"] == [image_id]
+    # A digest names this image whatever its tags do.
+    plan.image_refs[image_id] = [f"web@{DIGEST_A}"]
+    [(entry, _)] = capture.image_entries(*args)
+    assert entry.refs == [f"web@{DIGEST_A}"]
+
+
+def test_a_missing_image_is_not_skipped_without_a_word() -> None:
+    image_id = "sha256:" + "c" * 64
+    plan = capture.Plan(images={image_id: None}, image_refs={image_id: ["web:latest"]})
+    lines, log = collect()
+    with pytest.raises(capture.CaptureError, match="web:latest is no longer on the host"):
+        capture.image_entries(None, plan, {"image"}, job("image"), threading.Event(), log)
+    parts = capture.SCOPE_PARTS["all"]
+    [(entry, _)] = capture.image_entries(None, plan, parts, job("all"), threading.Event(), log)
+    assert not entry.saved and entry.refs == ["web:latest"]
+    assert "web:latest is not saved" in lines[0]
+
+
+def test_env_files_are_found_beside_tags_only_compose_knows() -> None:
+    config = b"""
+services:
+  web:
+    ports: !reset []
+    env_file: !override [web.env]
+"""
+    refs, _ = compose_files.env_file_refs(config, "web", "/srv/app")
+    assert [r.host_path for r in refs] == ["/srv/app/web.env"]
+    bad_date = b"x: 2024-99-99\nservices: {web: {env_file: web.env}}"
+    assert compose_files.env_file_refs(bad_date, "web", "/srv") == ([], [])
+
+
+@needs_dind
+@pytest.mark.parametrize("copy_first", [False, True])
+def test_a_socket_bind_is_skipped_and_the_rest_saved(
+    dind, tmp_path: Path, copy_first: bool
+) -> None:
+    """docker.sock is often bound: the daemon answers with an empty tar for it."""
+    handle, box, root = dind
+    sh(box, 'mkdir -p "$1/d" && echo hi > "$1/d/f" && mkfifo "$1/d/pipe"', root)
+    container = handle.client.containers.create(
+        IMAGE,
+        ["true"],
+        labels=LABELS,
+        volumes=["/var/run/docker.sock:/var/run/docker.sock", f"{root}/d:/d"],
+    )
+    out = tmp_path / "socket.tar.zst"
+    try:
+        env = make_env(handle, tmp_path, Crypto((os.urandom(32),)), "sshhost")
+        manifest, _, lines = run(env, job("data", copy_first=copy_first), [container.id], out)
+    finally:
+        container.remove(force=True)
+    entries = {b.source: b for b in manifest.binds}
+    socket = entries["/var/run/docker.sock"]
+    assert socket.data_member is None and socket.skipped == capture.SPECIAL_BIND
+    data = members_of(out)[entries[f"{root}/d"].data_member]
+    assert set(inner(data)) == {".", "./f"}
+    assert any("docker.sock: a socket" in line for line in lines)
+    assert any("left out device files" in line for line in lines)

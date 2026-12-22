@@ -277,6 +277,18 @@ class Reserved:
                 cls.total -= size
 
 
+def downloaded(local: Path) -> int:
+    """The bytes a download has on the disk: in the file and rclone's partial files of it."""
+    _, partial = partial_pattern(local.name)
+    total = 0
+    with os.scandir(local.parent) as entries:
+        for entry in entries:
+            if entry.name == local.name or partial.fullmatch(entry.name):
+                with contextlib.suppress(FileNotFoundError):  # renamed or removed meanwhile
+                    total += entry.stat(follow_symlinks=False).st_size
+    return total
+
+
 def remove_download(local: Path) -> None:
     """Removes a download that did not finish: the file and rclone's partial files of it.
     rclone removes its partial file itself, unless it was killed first."""
@@ -669,12 +681,13 @@ class RcloneBackend:
 
         def bounded(done: int) -> None:
             # A remote that listed a small size and sends more (or a file replaced since)
-            # is stopped, not left to fill the disk. Checked every POLL, so it
-            # can overrun by a second of transfer; RESERVE absorbs that on most disks.
-            if done > size:
+            # is stopped, not left to fill the disk. Checked every POLL, so it can overrun
+            # by a second of transfer; RESERVE absorbs that on most disks. Measured on the
+            # disk: done counts what a retried copy sent before it started over too.
+            if done > size and downloaded(local) > size:
                 raise StorageError("The archive in storage is larger than it was listed.")
             if progress is not None:
-                progress(done)
+                progress(min(done, size))
 
         with Reserved.space(local.parent, size):
             try:

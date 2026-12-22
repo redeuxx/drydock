@@ -72,12 +72,14 @@ from drydock.engine.stacks import COMPOSE_LABEL_PREFIX, set_at_create
 from drydock.hosts import helper
 from drydock.hosts.client import DockerHandle, api_tuple
 from drydock.hosts.inventory import PROJECT_LABEL, SERVICE_LABEL
+from drydock.restore.verify import GuardKind, InnerTarGuard, VerifyError
 
 DATA_CHUNK = 1024 * 1024  # get_archive and image chunks; cancellation is checked between them
 DEFAULT_NETWORKS = {"bridge", "host", "none", "default"}
 SAFE_STEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}")
 PLATFORM_API = (1, 48)
 GO_MODE_DIR = 1 << 31
+SPECIAL_BIND = "a socket or device, not a file or directory"
 # Each registry lookup runs after the containers are stopped; keep a slow registry short.
 DISTRIBUTION_TIMEOUT = 10
 DISTRIBUTION_RETRIES = (5, 30)  # seconds before each new ask of a refused lookup
@@ -407,12 +409,19 @@ def image_entries(
     entries = []
     reference_only = job.scope == "all" and job.images_reference_only_if_pullable
     for image_id, inspect in plan.images.items():
+        if inspect is None and "image" in parts:
+            missing = (plan.image_refs[image_id] or [image_id])[0]
+            if job.scope == "image":
+                raise CaptureError(f"Image {missing} is no longer on the host.")
+            log(f"Image {missing} is not saved: it is no longer on the host.")
         inspect = inspect or {}
         tags = [t for t in inspect.get("RepoTags") or [] if t != "<none>:<none>"]
         refs = [r for r in plan.image_refs[image_id] if r in tags] + [
             t for t in tags if t not in plan.image_refs[image_id]
         ]
-        refs = refs or list(plan.image_refs[image_id])
+        # Another image may have the container's tag by now (a pull without a recreate), so
+        # an image that lost its tags keeps only references that name it by digest.
+        refs = refs or [r for r in plan.image_refs[image_id] if "@" in r or not inspect]
         digests = list(inspect.get("RepoDigests") or [])
         saved = bool(inspect) and "image" in parts
         confirmed = None
@@ -641,17 +650,69 @@ def bind_owner(box, n: int) -> tuple[int, int, int] | None:
 
 
 def bind_kind(box, n: int, root: str = "") -> str:
-    """dir or file, from the daemon's stat header (the body is never read)."""
+    """dir, file or special (a socket, FIFO or device), from the daemon's stat header (the
+    body is never read)."""
     try:
         with helper.open_archive(box, f"{root}/b{n}", DATA_CHUNK) as (_, stat):
-            return "dir" if int(stat.get("mode", 0)) & GO_MODE_DIR else "file"
+            mode = int(stat.get("mode", 0))
     except docker.errors.NotFound:
         raise CaptureError(f"Bind mount {n} cannot be read on the host.") from None
+    if mode & GO_MODE_DIR:
+        return "dir"
+    return "special" if mode & compose_files.GO_MODE_TYPE else "file"
+
+
+def data_bind_kinds(box, plan: Plan, log: Log, root: str = "") -> dict[str, str]:
+    """dir or file for each bind whose data is saved. A socket, FIFO or device (often
+    /var/run/docker.sock) holds no data, so it joins the refused ones."""
+    kinds: dict[str, str] = {}
+    for n, source in enumerate(plan.binds):
+        if source in plan.refused_binds:
+            continue
+        kind = bind_kind(box, n, root)
+        if kind == "special":
+            plan.refused_binds[source] = SPECIAL_BIND
+            log(f"Skipped the data of bind mount {source}: {SPECIAL_BIND}.")
+        else:
+            kinds[source] = kind
+    return kinds
 
 
 def archive_stream(box, path: str) -> Iterator[bytes]:
     with helper.open_archive(box, path, DATA_CHUNK) as (chunks, _stat):
         yield from chunks
+
+
+MAX_NAMED = 5  # dropped entries named in the run log
+
+
+def restorable(
+    chunks: Iterator[bytes], kind: GuardKind, what: str, log: Log, file_name: str | None = None
+) -> Iterator[bytes]:
+    """chunks, checked by the guard a restore reads them through. The daemon ends its answer
+    as usual when it could not read a file to its end or an export failed, so a stream cut
+    short is only seen in the tar itself. Raises CaptureError for what a restore would
+    refuse. Device nodes and FIFOs hold no data and are left out."""
+    dropped: list[str] = []
+    guard = InnerTarGuard(
+        kind, file_name=file_name, label=what, drop=None if kind == "image" else dropped.append
+    )
+    with contextlib.closing(chunks):  # type: ignore[type-var]
+        try:
+            for chunk in chunks:
+                if released := guard.feed(chunk):
+                    yield released
+            guard.close()
+        except VerifyError as exc:
+            raise CaptureError(
+                f"{exc} A restore would refuse it, so this backup is not kept. If the "
+                "data is cut short, a file that shrank while it was read, or a disk error on "
+                "the host, can be the cause."
+            ) from None
+    if dropped:
+        names = ", ".join(ascii(name) for name in dropped[:MAX_NAMED])
+        more = f" and {len(dropped) - MAX_NAMED} more" if len(dropped) > MAX_NAMED else ""
+        log(f"{what}: left out device files and FIFOs, which hold no data: {names}{more}.")
 
 
 def image_stream(api, entry: m.ImageEntry, api_version: str) -> Iterator[bytes]:
@@ -802,6 +863,7 @@ def check_room(env: CaptureEnv, plan: Plan, cancel: threading.Event, log: Log) -
     ) as box:
         wait_for(box, cancel, "Measuring the data")
         words = read_small(box, f"{STAGE_ROOT}/measure").decode(errors="replace").split()
+        data_bind_kinds(box, plan, log)  # the copy leaves out a socket or device
     if len(words) != 2 or not all(w.isascii() and w.isdigit() for w in words):
         raise CaptureError("Could not measure the data on the host.")
     used, free = int(words[0]), int(words[1])
@@ -907,15 +969,7 @@ def capture(
                 if after_data is not None:
                     after_data()  # the copy is read while the containers run
                     after_data = None
-            bind_kinds = (
-                {
-                    source: bind_kind(box, n, root)
-                    for n, source in enumerate(plan.binds)
-                    if source not in plan.refused_binds
-                }
-                if box
-                else {}
-            )
+            bind_kinds = data_bind_kinds(box, plan, log, root) if box else {}
             bind_kinds |= {source: "dir" for source in bind_owners}
             manifest = build_manifest(
                 env,
@@ -979,13 +1033,20 @@ def write_members(
     for n, entry in enumerate(manifest.volumes):
         if entry.data_member:
             log(f"Saving volume {entry.name}.")
-            with contextlib.closing(archive_stream(box, f"{root}/v{n}/.")) as chunks:
+            stream = archive_stream(box, f"{root}/v{n}/.")
+            with contextlib.closing(
+                restorable(stream, "dir", f"Volume {entry.name}", log)
+            ) as chunks:
                 writer.add_stream(entry.data_member, chunks)
     for entry in manifest.binds:
         if entry.data_member:
             log(f"Saving bind mount {entry.source}.")
-            path = f"{root}/b{entry.n}/." if entry.kind == "dir" else f"{root}/b{entry.n}"
-            with contextlib.closing(archive_stream(box, path)) as chunks:
+            kind: GuardKind = "dir" if entry.kind == "dir" else "file"
+            path = f"{root}/b{entry.n}/." if kind == "dir" else f"{root}/b{entry.n}"
+            stream = archive_stream(box, path)
+            with contextlib.closing(
+                restorable(stream, kind, f"Bind mount {entry.source}", log, f"b{entry.n}")
+            ) as chunks:
                 writer.add_stream(entry.data_member, chunks)
     if after_data is not None:
         # The data is read: images never change while a container runs, so the containers
@@ -994,6 +1055,8 @@ def write_members(
     api = env.handle.client.api
     for entry, _ in images:
         if entry.data_member:
-            log(f"Saving image {entry.refs[0] if entry.refs else entry.id}.")
-            with contextlib.closing(image_stream(api, entry, env.handle.api_version)) as chunks:
+            label = entry.refs[0] if entry.refs else entry.id
+            log(f"Saving image {label}.")
+            stream = image_stream(api, entry, env.handle.api_version)
+            with contextlib.closing(restorable(stream, "image", f"Image {label}", log)) as chunks:
                 writer.add_stream(entry.data_member, chunks)

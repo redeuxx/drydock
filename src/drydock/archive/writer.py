@@ -438,7 +438,8 @@ class ArchiveWriter:
             if layer is not None:
                 with contextlib.suppress(Exception):  # the output is discarded either way
                     layer.close()
-        self._raw.close()
+        with contextlib.suppress(OSError):  # a full disk fails the last flush again
+            self._raw.close()
         if self._staged is not None:
             self._staged.unlink(missing_ok=True)
         self.path.unlink(missing_ok=True)

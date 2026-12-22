@@ -47,6 +47,25 @@ SYSTEM_PREFIXES = ("/proc", "/sys", "/dev", "/var/lib/docker", "/var/lib/contain
 DENIED_PREFIXES = (*SYSTEM_PREFIXES, "/etc", "/boot")
 DENIED_PARTS = (".ssh", ".gnupg")
 SafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+class ComposeLoader(SafeLoader):
+    """A safe loader that also reads the tags Compose adds to its files."""
+
+
+def compose_tag(loader: Any, suffix: str, node: yaml.Node) -> Any:
+    """!reset empties a value and !override replaces it: the plain value, or None. Any
+    other local tag is ignored; it never names a Python type."""
+    if suffix == "reset":
+        return None
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+ComposeLoader.add_multi_constructor("!", compose_tag)
 MOUNT = "/c"
 # Go os.FileMode type bits, as the daemon reports them in the archive stat header.
 GO_MODE_TYPE = (1 << 31) | (1 << 27) | (1 << 26) | (1 << 25) | (1 << 24) | (1 << 21) | (1 << 19)
@@ -127,8 +146,8 @@ def env_file_refs(
     """The env_file entries of one service in one compose file, resolved against base_dir
     (the project directory, which Compose resolves relative paths against)."""
     try:
-        document = yaml.load(config, Loader=SafeLoader)  # noqa: S506 (a safe loader)
-    except yaml.YAMLError, RecursionError:
+        document = yaml.load(config, Loader=ComposeLoader)  # noqa: S506 (a safe loader)
+    except yaml.YAMLError, RecursionError, ValueError:  # ValueError: an impossible date
         return [], []
     services = document.get("services") if isinstance(document, dict) else None
     entry = services.get(service) if isinstance(services, dict) else None
