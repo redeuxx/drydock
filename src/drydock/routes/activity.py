@@ -230,7 +230,7 @@ def activity(
         stamp = (run.created_at - EPOCH) // timedelta(microseconds=1) * 1000
         entries.append(Entry(stamp, RUN, run.id, run=run, job_name=job_name, host_id=job_host))
     rows = sorted(entries, key=lambda e: (e.time_ns, e.rank, e.id), reverse=True)[:PAGE]
-    # ponytail: four counts per page and per 5 s poll, a scan of up to 200,000 rows with a
+    # Four counts per page and per 5 s poll, a scan of up to 200,000 rows with a
     # container search. Milliseconds in SQLite; cache them like the cards' if many tabs
     # stay open on a full table.
     event_count = select(func.count()).select_from(DockerEvent)

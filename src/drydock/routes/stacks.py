@@ -8,7 +8,7 @@ drydock's own project and containers a backup or restore holds are refused the s
 Removing deletes the containers only: volumes and networks stay, and drydock has no
 Compose file to make them again (`docker compose up` on the host does).
 
-ponytail: members are acted on in name order, not Compose's dependency order. Restart
+Members are acted on in name order, not Compose's dependency order. Restart
 policies and health checks usually cover a start; follow depends_on if that falls short.
 """
 

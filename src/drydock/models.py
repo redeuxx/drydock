@@ -312,7 +312,7 @@ class Job(Base):
     )
     # Five-field crontab lines, one per schedule (jobs.scheduler), NULL: started by hand
     # only. timezone NULL: TZ.
-    # ponytail: SQLite does not enforce VARCHAR lengths, so up to MAX_SCHEDULES lines fit
+    # SQLite does not enforce VARCHAR lengths, so up to MAX_SCHEDULES lines fit
     # without a table rebuild; widen the type if drydock ever moves to another database.
     cron: Mapped[str | None] = mapped_column(String(100), default=None)
     timezone: Mapped[str | None] = mapped_column(String(64), default=None)

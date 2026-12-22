@@ -61,7 +61,7 @@ def _deliver_data(self: SSHChannel, data: bytes, datatype: int | None) -> None:
         self._session.data_received(decoded, datatype)
 
 
-# ponytail: patches a private method; asyncssh is pinned in uv.lock and
+# Patches a private method; asyncssh is pinned in uv.lock and
 # tests/test_ssh_memory.py fails if an upgrade changes what this relies on.
 if asyncssh.__version__ != "2.24.1":
     raise RuntimeError("Recheck the SSH channel window patch for this asyncssh version.")

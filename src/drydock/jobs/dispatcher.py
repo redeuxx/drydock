@@ -2002,7 +2002,7 @@ class Dispatcher:
         its own stack update run, one after another, so each keeps its own locks, journal
         and all-or-nothing rollback. This run fails if any of them does.
 
-        ponytail: cancelling this run stops before the next stack, not the one running
+        Cancelling this run stops before the next stack, not the one running
         (cancel that run itself). Pass the cancel on if that is not enough."""
         api = handle.client.api
         names = await run_blocking(update_apply.stack_names, api, own)

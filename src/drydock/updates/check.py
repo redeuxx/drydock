@@ -468,7 +468,7 @@ class UpdateChecker:
             if found is None:
                 return ""
             if len(self._versions) >= MAX_VERSIONS:
-                self._versions.clear()  # ponytail: drop all; an LRU if this ever churns
+                self._versions.clear()  # Drop all; an LRU if this ever churns
             self._versions[key] = found
         return found
 

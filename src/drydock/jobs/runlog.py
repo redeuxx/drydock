@@ -26,7 +26,7 @@ CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 def cover(text: str, mask: bytearray, secrets: Sequence[str], start: int) -> None:
     """Sets mask to 1 under every occurrence of a secret in text that ends after start,
     overlapping ones included (text[:start] was searched before)."""
-    # ponytail: O(len(text) * len(secret)) for a periodic secret ("aaaa...") in a long run
+    # O(len(text) * len(secret)) for a periodic secret ("aaaa...") in a long run
     # of it; extend matches by the secret's period (KMP failure function) if that matters.
     for secret in secrets:
         covered = 0

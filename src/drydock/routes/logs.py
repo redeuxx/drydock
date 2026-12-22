@@ -161,7 +161,7 @@ class Got:
 def read_one(request: Request, host: Host, want: Want, tail: int, limit: int) -> Got:
     """Blocking. One container's lines, or an error that is safe to show.
 
-    ponytail: a client per container and poll, like the other routes, costs a /version
+    A client per container and poll, like the other routes, costs a /version
     round trip every 2 seconds per log shown. Keep one per host (as the status collector
     does) if that shows on slow SSH links.
     """
@@ -290,7 +290,7 @@ async def download(
     tail: int = logs.DEFAULT_TAIL,
 ) -> Response:
     """The last tail lines of each container as a text file, merged by time, in UTC. At
-    most DOWNLOAD_BYTES of Docker's answers are read (built in memory; ponytail: stream it
+    most DOWNLOAD_BYTES of Docker's answers are read (built in memory; stream it
     if larger downloads are wanted)."""
     wants = [Want(w.container, logs.Cursor(), None) for w in wants_of(c)]
     chosen = await run_blocking(load_host, db, host)

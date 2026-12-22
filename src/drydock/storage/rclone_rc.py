@@ -124,7 +124,7 @@ class RcloneDaemon:
         self._ready = threading.Event()  # set while rclone answers; calls run on threads
         # sha256 of a secret: its obscured form. rclone obscures with a random IV and keeps
         # every distinct inline config it sees for good (fs.NewFs overriddenConfig), so each
-        # secret is obscured once. ponytail: no lock, a race only obscures twice.
+        # secret is obscured once. No lock, a race only obscures twice.
         self._obscured: dict[bytes, str] = {}
         # sha256 of a remote's settings: its name, and the rclone process that holds it. One
         # started since holds none.

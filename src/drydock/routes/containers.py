@@ -459,7 +459,7 @@ def page(
 # waits. Every container selected is audited, acted on or not, once the request itself is
 # valid. Then the page waits for the host's next reading, so it shows the result.
 #
-# ponytail: one container after another, inside the request. A stop waits up to the
+# One container after another, inside the request. A stop waits up to the
 # container's stop timeout (10 s by default), so stopping many containers that ignore
 # SIGTERM can outlast a reverse proxy's timeout; the actions still finish and are audited.
 # Run them concurrently, or as a background run, if that matters.
@@ -794,7 +794,7 @@ def ask_registries(
     elif wait:
         notice, error = (f"Checked moments ago; try again in {wait} s.", False), "too soon"
     else:
-        # ponytail: the request waits for the whole check, one registry lookup after
+        # The request waits for the whole check, one registry lookup after
         # another (each at most 10 s). Run it in the background if hosts with many images
         # on slow registries outlast a reverse proxy's timeout.
         checks = anyio.from_thread.run(checker.check_now, target_host)

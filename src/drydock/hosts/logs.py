@@ -128,7 +128,7 @@ def after(lines: Iterable[Line], cursor: Cursor) -> tuple[list[Line], Cursor]:
     own timestamp were shown cursor.seen times already.
 
     The cursor moves to the newest timestamp, not the last line's: Docker copies stdout
-    and stderr separately, so a line can follow a newer one by a hair. ponytail: such a
+    and stderr separately, so a line can follow a newer one by a hair. Such a
     line that arrives after the poll that read the newer one is never shown; reading
     `since` a second earlier and dropping lines by content would catch it.
     """

@@ -36,7 +36,7 @@ REF_NAME_LABEL = "org.opencontainers.image.ref.name"
 MAX_VERSION = 80  # characters of a version kept
 # Control and bidirectional characters: a label must not reorder the line it is shown in.
 UNSHOWN_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-# ponytail: official images whose variable is not <NAME>_VERSION; add more as they turn up.
+# Official images whose variable is not <NAME>_VERSION; add more as they turn up.
 ENV_NAMES = {"postgres": "PG_VERSION"}
 
 # The registry as image names give it: (its API host, the hosts its tokens may come from).

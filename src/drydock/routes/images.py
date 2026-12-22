@@ -12,7 +12,7 @@ container uses (`docker image prune`), or every image no container uses, stopped
 included (`docker image prune -a`). A prune is refused while any run is active: an update
 or restore may have pulled an image that no container uses yet.
 
-ponytail: no lock against a restore that loads the same image meanwhile; the daemon
+No lock against a restore that loads the same image meanwhile; the daemon
 refuses to remove an image a new container already uses. Add a dispatcher key if needed.
 A run that starts while a prune is under way is not waited for either.
 """
@@ -193,7 +193,7 @@ def page(
         verdicts = checks[h.id].verdicts if checks[h.id] is not None else {}
         return read_images(request, h, {cid for cid, v in verdicts.items() if v.state == "update"})
 
-    # ponytail: one thread per host, at most READERS at once; a slow host holds the page
+    # One thread per host, at most READERS at once; a slow host holds the page
     # up to IMAGE_TIMEOUT. Cache the images (as hosts/status.py does containers) if that hurts.
     with ThreadPoolExecutor(max_workers=READERS) as pool:
         results = list(pool.map(one, read))
@@ -334,7 +334,7 @@ def prune(
             return 0, 0, "A backup, restore or update is running. Prune when it ends."
         return prune_host(request, h, mode)
 
-    # ponytail: the request waits for every host's prune, READERS at a time.
+    # The request waits for every host's prune, READERS at a time.
     with ThreadPoolExecutor(max_workers=READERS) as pool:
         results = list(pool.map(one, targets))
     lines = []

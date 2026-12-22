@@ -228,7 +228,7 @@ def alert_item(event: AuditEvent, since: datetime) -> Item:
 
 def items(db: Session, user: User, limit: int) -> list[Item]:
     since = read_since(user)
-    # ponytail: reads limit * MAX_TARGETS runs to find limit job runs; fewer items show
+    # Reads limit * MAX_TARGETS runs to find limit job runs; fewer items show
     # only when most recent job runs have close to MAX_TARGETS targets.
     runs = db.scalars(
         select(Run)

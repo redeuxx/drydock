@@ -58,7 +58,7 @@ REFRESH_WAIT = 15  # seconds a page waits for a host's reading after an action
 # when it first shows up or changes state, and again at most this many seconds later.
 INSPECT_EVERY = 60
 # Sparklines: the latest readings kept in memory, about 10 minutes of a host and 5 of a
-# container at INTERVAL. ponytail: lost on restart and while no page shows the host;
+# container at INTERVAL. Lost on restart and while no page shows the host;
 # keeping history means a table and retention.
 HOST_HISTORY = 60
 CONTAINER_HISTORY = 30
@@ -295,7 +295,7 @@ def read(
     bound: dict[str, bool] = {}
     inherited: set[str] = set()
     versions: dict[str, str] = {}
-    # ponytail: one request per container, one after another. Fine for tens of containers
+    # One request per container, one after another. Fine for tens of containers
     # per host; send them concurrently (bounded by the collector's threads) if a host's
     # poll ever takes close to INTERVAL.
     for c in containers:
@@ -314,7 +314,7 @@ def read(
                 stats[cid] = api.stats(cid, stream=False, one_shot=True)
         seen = inspected.get(cid)
         state = str(c.get("State"))
-        # ponytail: a container that crashed and came back between two polls is "running"
+        # A container that crashed and came back between two polls is "running"
         # both times, so its start time (the containers page's uptime sort) can be up to
         # INSPECT_EVERY old. Inspect on every poll if that ever matters.
         if seen is None or seen.state != state or due(cid, seen.at, now):
@@ -528,7 +528,7 @@ def summarize(
                 version=reading.versions.get(cid, ""),
             )
         )
-    # ponytail: host CPU sums the containers with two samples, so for one poll it leaves
+    # Host CPU sums the containers with two samples, so for one poll it leaves
     # out a container that is new or just restarted. Showing it as unknown instead would
     # blank it on every poll of a host whose CI creates containers all the time. It is
     # unknown only while no container has two samples, and 0 with nothing running.
@@ -635,7 +635,7 @@ class HostCache:
     def remember(self, snapshot: HostSnapshot) -> None:
         """Adds a reading to the sparklines; containers that are gone are dropped.
 
-        ponytail: points are spaced evenly, so the extra readings after an action
+        Points are spaced evenly, so the extra readings after an action
         (refresh) look INTERVAL apart. Keep reading times if that ever misleads."""
         with self.lock:
             self.history.append((snapshot.cpu_percent, snapshot.mem_percent))

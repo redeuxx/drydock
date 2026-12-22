@@ -451,7 +451,7 @@ def plan_update(
             keys.add(f"name:{host_id}:project:{project}")
     if not changes:
         return Planned(None, tuple(notes), (), tuple(unchecked), tuple(current))
-    # Outside the plan (another stack, or none): it would lose its network. ponytail:
+    # Outside the plan (another stack, or none): it would lose its network.
     # only network_mode is in the container list; ipc and pid modes need an inspect each.
     users = namespace_users(api, planned)
     if users:

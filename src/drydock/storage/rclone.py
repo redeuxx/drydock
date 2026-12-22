@@ -258,7 +258,7 @@ def partial_pattern(name: str) -> tuple[str, re.Pattern[str]]:
 
 class Reserved:
     """Bytes promised to downloads in flight, so that two restores downloading at once
-    cannot each pass the free-space check alone. ponytail: one total for every staging
+    cannot each pass the free-space check alone. One total for every staging
     disk; per-device totals if staging ever spans several."""
 
     lock = threading.Lock()
@@ -669,7 +669,7 @@ class RcloneBackend:
 
         def bounded(done: int) -> None:
             # A remote that listed a small size and sends more (or a file replaced since)
-            # is stopped, not left to fill the disk. ponytail: checked every POLL, so it
+            # is stopped, not left to fill the disk. Checked every POLL, so it
             # can overrun by a second of transfer; RESERVE absorbs that on most disks.
             if done > size:
                 raise StorageError("The archive in storage is larger than it was listed.")
