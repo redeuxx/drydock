@@ -19,6 +19,8 @@ env:
   # daemon's own builder cannot build several platforms or attach attestations).
   BINFMT: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
   BUILDKIT: docker.io/moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
+  # What BuildKit lists the image's packages with. Without a name it pulls a moving tag.
+  SBOM_SCANNER: docker.io/docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
 
 jobs:
   release:
@@ -54,7 +56,7 @@ jobs:
       - name: Build both platforms
         run: >-
           docker buildx build --builder "$BUILDER" --platform linux/amd64,linux/arm64
-          --sbom=true --provenance=mode=max --output type=oci,dest=/tmp/drydock-oci,tar=false .
+          --sbom=generator="$SBOM_SCANNER" --provenance=mode=max --output type=oci,dest=/tmp/drydock-oci,tar=false .
       # index.json points at the image index; each platform's attestation manifest lists
       # its predicates.
       - name: Every platform carries an SBOM and provenance
@@ -79,7 +81,7 @@ jobs:
           registry=${GITHUB_SERVER_URL#https://}
           image="$registry/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           echo "$REGISTRY_TOKEN" | docker login "$registry" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
-          docker buildx build --builder "$BUILDER" --platform linux/amd64,linux/arm64 --sbom=true --provenance=mode=max --build-arg "DRYDOCK_COMMIT=$GITHUB_SHA" -t "$image:$version" -t "$image:${version%.*}" --push .
+          docker buildx build --builder "$BUILDER" --platform linux/amd64,linux/arm64 --sbom=generator="$SBOM_SCANNER" --provenance=mode=max --build-arg "DRYDOCK_COMMIT=$GITHUB_SHA" -t "$image:$version" -t "$image:${version%.*}" --push .
           docker buildx imagetools inspect "$image:$version"
       - if: always()
         run: |

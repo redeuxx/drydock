@@ -360,7 +360,7 @@ def release_workflow() -> dict:
 
 def test_release_images_are_pinned_by_digest() -> None:
     images = [v for k, v in release_workflow()["env"].items() if k.isupper()]
-    assert len(images) == 2
+    assert len(images) == 3
     for image in images:
         assert re.fullmatch(DIGEST_RE, image), image
 
@@ -382,9 +382,10 @@ def test_releases_carry_an_sbom_and_provenance_for_both_platforms() -> None:
     assert workflow["on"] == {"push": {"tags": ["v*"]}}
     steps = release_steps()
     for name in ("Build both platforms", "Publish the release"):
-        assert "--platform linux/amd64,linux/arm64 --sbom=true --provenance=mode=max" in (
-            " ".join(steps[name]["run"].split())
-        ), name
+        assert (
+            '--platform linux/amd64,linux/arm64 --sbom=generator="$SBOM_SCANNER" '
+            "--provenance=mode=max"
+        ) in " ".join(steps[name]["run"].split()), name
     assert (
         "grep -qE '^[0-9]+[.][0-9]+[.][0-9]+$'"
         in steps["A release tag is vX.Y.Z of the version in pyproject.toml"]["run"]
