@@ -141,7 +141,7 @@ async def test_no_secret_on_the_command_line_and_a_clean_environment(
         )
         assert set(environ) == {b"RCLONE_RC_USER", b"RCLONE_RC_PASS", b"TMPDIR"}
         # The configuration lives in memory only ("" is rclone's in-memory config), and the
-        # planted remote never reached it. config/* is outside call()'s allowlist.
+        # planted remote never reached it. Neither method is in call()'s allowlist.
         assert (await post(rclone, "config/paths"))["config"] == ""
         assert await post(rclone, "config/listremotes") == {"remotes": []}
     finally:

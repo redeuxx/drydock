@@ -484,7 +484,8 @@ Drydock backs up and restores containers on Docker hosts it reaches through a so
 - `tests/test_smb_webdav_storage.py::test_browsing_refuses_paths_drydock_cannot_store`
 - `tests/test_rclone_backend.py::test_options_outside_the_allowlist_are_refused`
 - `tests/test_rclone_backend.py::test_drydock_sets_the_security_options_last`
-- `tests/test_rclone_backend.py::test_connection_strings_quote_every_value`
+- `tests/test_rclone_backend.py::test_ranged_reads_name_a_stored_remote_and_carry_no_settings`
+- `tests/test_rclone_backend.py::test_a_remote_stored_across_a_restart_never_reuses_its_name`
 - `tests/test_rclone_backend.py::test_a_closing_bracket_is_refused_before_the_ranged_read`
 - `tests/test_rclone_backend.py::test_put_takes_only_drydock_staging_files`
 - `tests/test_rclone_backend.py::test_get_writes_only_below_staging`

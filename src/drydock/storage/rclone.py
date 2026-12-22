@@ -1,6 +1,6 @@
 """Remote storage through rclone: RcloneBackend, the second StorageBackend.
 
-Remotes are inline. Every call carries the whole backend configuration (an rclone "fs"),
+Every call but a ranged read carries the whole backend configuration (an rclone "fs"),
 built here from the target's stored options and nothing else:
 - Only allowlisted options (storage.options) go in, checked again here, and drydock's FIXED
   options come last, so nothing stored can override them. For sftp that is no known_hosts
@@ -16,9 +16,10 @@ built here from the target's stored options and nothing else:
   on_reconnect (the target is then "reconnect required") and raises ReconnectRequired.
 - Password options (rclone's IsPassword) are obscured through rclone, once per secret
   (RcloneDaemon.obscure). The private key carries its newlines as \\n, as rclone expects.
-- rc calls take the fs as a JSON object. read_head's ranged read goes through rcd's
-  --rc-serve with the fs as a connection string in the URL path, where rclone ends it at the
-  first "]". Values and folders holding one are refused (forms refuse them too).
+- rc calls take the fs as a JSON object. Ranged reads and downloads go through rcd's
+  --rc-serve, which takes no inline settings: RcloneDaemon.remote stores them under a name,
+  and the URL holds that name and the folder, which rclone ends at the first "]". Values and
+  folders holding one are refused (forms refuse them too).
 
 rclone's error text is untrusted: it can quote parameters and gives advice drydock does not
 follow (trust on first use). It is logged redacted, and a StorageError carries one of the
@@ -137,6 +138,7 @@ ERRORS = (
     ("host key mismatch", WRONG_KEY),
     ("no key is pinned for this algorithm", WRONG_KEY),
     ("no common algorithm for host key", WRONG_KEY),
+    ("didn't find section in config file", "rclone restarted during the read. Try again."),
     ("invalid_client", "Google refused the OAuth client ID or secret."),
     ("storage quota has been exceeded", "The remote storage is full."),
     ("ssh certificate", "The server presents an SSH certificate, which drydock cannot pin."),
@@ -212,7 +214,7 @@ def settings_for(
         token = config.get("token")
         if not isinstance(token, str) or not token:
             raise StorageError(NOT_CONNECTED)
-        if "]" in token or options.CONTROL_RE.search(token):  # see connection_string
+        if "]" in token or options.CONTROL_RE.search(token):  # see _served
             raise StorageError(BAD_CONFIG)
         values["token"] = token
     allowed = {o.name: o for o in options.BACKENDS[kind].options}
@@ -246,20 +248,6 @@ def partial_name(name: str) -> str:
     """A partial upload's name as rclone makes it (partial_pattern matches it)."""
     stem, _ = partial_pattern(name)
     return f"{stem}.{secrets.token_hex(4)}.partial"
-
-
-def quote_value(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
-def connection_string(kind: str, values: dict[str, str], folder: str) -> str:
-    """The fs as a connection string, for the ranged GET. rcserver ends it at the first "]"
-    whatever the quotes, so a "]" anywhere is refused rather than cut short."""
-    body = ",".join(f"{k}={quote_value(v)}" for k, v in sorted(values.items()))
-    conn = f":{kind},{body}:{folder}"
-    if "]" in conn or options.CONTROL_RE.search(conn):
-        raise StorageError("The storage settings hold a ] or a control character.")
-    return conn
 
 
 def partial_pattern(name: str) -> tuple[str, re.Pattern[str]]:
@@ -468,11 +456,13 @@ class RcloneBackend:
                 return StorageError(message)
         return StorageError(UNKNOWN)
 
-    def _stat(self, name: str, timeout: float = TIMEOUT) -> dict[str, Any] | None:
+    def _stat(
+        self, name: str, timeout: float = TIMEOUT, fs: str | None = None
+    ) -> dict[str, Any] | None:
         try:
             item = self._call(
                 "operations/stat",
-                {"fs": self._fs(), "remote": name, "opt": {"noMimeType": True}},
+                {"fs": fs or self._fs(), "remote": name, "opt": {"noMimeType": True}},
                 timeout,
                 missing=name,
             ).get("item")
@@ -709,9 +699,9 @@ class RcloneBackend:
         return self._read(name, max_bytes, PREVIEW_TIMEOUT)
 
     def _read(self, name: str, max_bytes: int, timeout: float = TIMEOUT) -> bytes:
-        conn = self._served(name, timeout)
+        fs = self._served(name, timeout)
         try:
-            return self._daemon.read_range(conn, name, max_bytes, timeout)
+            return self._daemon.read_range(fs, name, max_bytes, timeout)
         except RcloneUnavailable as exc:
             raise StorageError(str(exc)) from None
         except RcloneError as exc:
@@ -720,24 +710,33 @@ class RcloneBackend:
     def stream(self, name: str) -> Iterator[bytes]:
         """All of an archive, a chunk at a time, straight from the server (a download)."""
         check_name(name)
-        conn = self._served(name, TIMEOUT)
+        fs = self._served(name, TIMEOUT)
         try:
-            yield from self._daemon.stream(conn, name)
+            yield from self._daemon.stream(fs, name)
         except RcloneUnavailable as exc:
             raise StorageError(str(exc)) from None
         except RcloneError as exc:
             raise self._error(exc, missing=name) from None
 
     def _served(self, name: str, timeout: float) -> str:
-        """The connection string a GET through --rc-serve reads name with."""
+        """The stored remote and folder a GET through --rc-serve reads name in. rcserver ends
+        them at the first "]", so one there is refused rather than cut short."""
         root = self._root()  # before _settings, which calls rclone
-        conn = connection_string(self._kind, self._settings(), root)
+        values = self._settings()
+        if any("]" in v or options.CONTROL_RE.search(v) for v in (root, *values.values())):
+            raise StorageError("The storage settings hold a ] or a control character.")
+        try:
+            fs = f"{self._daemon.remote(self._kind, values)}:{root}"
+        except RcloneUnavailable as exc:
+            raise StorageError(str(exc)) from None
+        except RcloneError as exc:
+            raise self._error(exc) from None
         if self._ca is not None:
             # The GET cannot carry _config: it reuses the connection an rc call with the
-            # certificate made under this same string (rclone writes a JSON fs as these
-            # sorted, quoted pairs). Made here first; without one, the GET fails closed.
-            self._stat(name, timeout)
-        return conn
+            # certificate made to this same remote and folder. Made here first; without one,
+            # the GET fails closed.
+            self._stat(name, timeout, fs)
+        return fs
 
     def open(self, name: str) -> BinaryIO:
         raise StorageError(NOT_IN_PLACE)

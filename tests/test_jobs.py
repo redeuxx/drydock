@@ -1068,7 +1068,7 @@ async def test_the_about_page_names_the_version_and_the_stack(admin: Browser) ->
     page = (await admin.get("/about")).text
     assert '<dd class="font-mono">0.4</dd>' in page
     assert "https://pypi.org/project/fastapi/" in page and "rclone" in page
-    assert "https://github.com/rclone/rclone/releases/tag/v1.76.0" in page
+    assert "https://github.com/rclone/rclone/releases/tag/v1.76.1" in page
     assert "Trivy" in page and "Grype" in page, "named even where the binaries are absent"
 
 

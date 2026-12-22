@@ -153,7 +153,7 @@ BACKENDS: dict[str, Backend] = {
                 "string",
                 "string",
                 True,
-                pattern=re.compile(r"[^\]]{1,256}"),  # see rclone.connection_string
+                pattern=re.compile(r"[^\]]{1,256}"),  # see RcloneBackend._served
                 pattern_hint="a user name without ]",
                 destination=True,
             ),
@@ -195,7 +195,7 @@ BACKENDS: dict[str, Backend] = {
                 "User",
                 "string",
                 "string",
-                pattern=re.compile(r"[^\]]{1,256}"),  # see rclone.connection_string
+                pattern=re.compile(r"[^\]]{1,256}"),  # see RcloneBackend._served
                 pattern_hint="a user name without ]",
                 destination=True,
             ),
@@ -266,7 +266,7 @@ BACKENDS: dict[str, Backend] = {
                 "User",
                 "string",
                 "string",
-                # Basic auth splits at the first colon; see rclone.connection_string for ].
+                # Basic auth splits at the first colon; see RcloneBackend._served for ].
                 pattern=re.compile(r"[^:\]]{1,256}"),
                 pattern_hint="a user name without a colon or ]",
                 destination=True,
@@ -498,7 +498,7 @@ def secret_error(option: Option, raw: str, clear: str) -> str | None:
             return f"{label} is not a PEM or OpenSSH private key."
     elif CONTROL_RE.search(text):
         return f"{label} must not contain control characters."
-    elif not option.obscure and "]" in text:  # sent as is: see rclone.connection_string
+    elif not option.obscure and "]" in text:  # sent as is: see RcloneBackend._served
         return f"{label} must not contain ]."
     return None
 
@@ -560,7 +560,7 @@ def url_error(value: str) -> str | None:
         return "The URL has an invalid port."
     if not valid_host(hostname):
         return "The URL has an invalid host."
-    if ":" in hostname or "]" in value:  # see rclone.connection_string
+    if ":" in hostname or "]" in value:  # see RcloneBackend._served
         return "The URL must hold a host name or an IPv4 address, and no ]."
     return None
 
@@ -573,7 +573,7 @@ def check_folder(kind: str, raw: str) -> tuple[str, str | None]:
         return folder, f"The folder is longer than {MAX_FOLDER} characters."
     if CONTROL_RE.search(folder) or "\\" in folder:
         return folder, "The folder must not contain control characters or backslashes."
-    if "]" in folder:  # see rclone.connection_string
+    if "]" in folder:  # see RcloneBackend._served
         return folder, "The folder must not contain ]."
     absolute = kind == "sftp" and folder.startswith("/")
     body = folder[1:] if absolute else folder
@@ -588,8 +588,7 @@ def check_folder(kind: str, raw: str) -> tuple[str, str | None]:
 def combination_errors(kind: str, opts: dict[str, str], kept: set[str]) -> list[str]:
     """Rules across options. kept names the secrets carried over from the stored config."""
     errors = []
-    # rclone joins host and port without brackets, and brackets cannot go into the
-    # connection string read_head needs.
+    # rclone joins host and port without brackets, and RcloneBackend._served refuses them.
     if ":" in opts.get("host", ""):
         errors.append(f"{BACKENDS[kind].label} storage needs a host name or an IPv4 address.")
     if kind == "sftp":

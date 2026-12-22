@@ -26,7 +26,7 @@ RUN npm run build
 
 # BUILD
 
-FROM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS build
+FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.0@sha256:cdc6093146eb3ff6a40107b38f008b789e050e77ad87865e381d9917da55a168 /uv /bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/app/.venv \
     UV_COMPILE_BYTECODE=1 \
@@ -46,17 +46,17 @@ RUN uv sync --locked --no-dev --no-editable \
 
 # AGE
 
-# age v1.3.2 encrypts archives (see README.md). The release tarball is checked against
+# age v1.4.0 encrypts archives (see README.md). The release tarball is checked against
 # the SHA-256 pinned here for each architecture; only age and age-plugin-batchpass are kept.
-FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS age
+FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS age
 ARG TARGETARCH
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) sum=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10 ;; \
-      arm64) sum=6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4 ;; \
+      amd64) sum=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd ;; \
+      arm64) sum=2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436 ;; \
       *) echo "no pinned age release for $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    url="https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-$TARGETARCH.tar.gz"; \
+    url="https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-$TARGETARCH.tar.gz"; \
     python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], "/tmp/age.tgz")' "$url"; \
     echo "$sum  /tmp/age.tgz" | sha256sum -c -; \
     mkdir /opt/age; \
@@ -65,23 +65,23 @@ RUN set -eu; \
 
 # RCLONE
 
-# rclone v1.76.0 runs as `rclone rcd` for remote storage (storage/rclone_rc.py). The release
+# rclone v1.76.1 runs as `rclone rcd` for remote storage (storage/rclone_rc.py). The release
 # zip is checked against the SHA-256 pinned here for each architecture, copied from the
 # release's SHA256SUMS (identical on downloads.rclone.org and GitHub); a mismatch fails the
 # build. Only the rclone binary is kept.
-FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS rclone
+FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS rclone
 ARG TARGETARCH
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) sum=b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7 ;; \
-      arm64) sum=ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78 ;; \
+      amd64) sum=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31 ;; \
+      arm64) sum=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698 ;; \
       *) echo "no pinned rclone release for $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    url="https://github.com/rclone/rclone/releases/download/v1.76.0/rclone-v1.76.0-linux-$TARGETARCH.zip"; \
+    url="https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-$TARGETARCH.zip"; \
     python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], "/tmp/rclone.zip")' "$url"; \
     echo "$sum  /tmp/rclone.zip" | sha256sum -c -; \
     mkdir /opt/rclone; \
-    python -c 'import shutil, sys, zipfile; shutil.copyfileobj(zipfile.ZipFile("/tmp/rclone.zip").open(sys.argv[1]), open("/opt/rclone/rclone", "xb"))' "rclone-v1.76.0-linux-$TARGETARCH/rclone"; \
+    python -c 'import shutil, sys, zipfile; shutil.copyfileobj(zipfile.ZipFile("/tmp/rclone.zip").open(sys.argv[1]), open("/opt/rclone/rclone", "xb"))' "rclone-v1.76.1-linux-$TARGETARCH/rclone"; \
     chmod 0755 /opt/rclone/rclone
 
 # TRIVY
@@ -89,7 +89,7 @@ RUN set -eu; \
 # Trivy v0.77.0 scans the images the hosts' containers use (drydock/scans.py). The release
 # tarball is checked against the SHA-256 pinned here for each architecture, copied from the
 # release's checksums file; only the trivy binary is kept.
-FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS trivy
+FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS trivy
 ARG TARGETARCH
 RUN set -eu; \
     case "$TARGETARCH" in \
@@ -106,17 +106,17 @@ RUN set -eu; \
 
 # GRYPE
 
-# Grype v0.122.1, the second scanner (drydock/scans.py). Checked like Trivy, against the
+# Grype v0.124.0, the second scanner (drydock/scans.py). Checked like Trivy, against the
 # release's checksums file; only the grype binary is kept.
-FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS grype
+FROM --platform=$BUILDPLATFORM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS grype
 ARG TARGETARCH
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) sum=f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538 ;; \
-      arm64) sum=819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da ;; \
+      amd64) sum=eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe ;; \
+      arm64) sum=aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145 ;; \
       *) echo "no pinned grype release for $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    url="https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_$TARGETARCH.tar.gz"; \
+    url="https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_$TARGETARCH.tar.gz"; \
     python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], "/tmp/grype.tgz")' "$url"; \
     echo "$sum  /tmp/grype.tgz" | sha256sum -c -; \
     mkdir /opt/grype; \
@@ -125,24 +125,23 @@ RUN set -eu; \
 
 # RUNTIME
 
-FROM python:3.15.2-slim@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS runtime
-# Debian fixes the pinned base image does not carry yet, each named: apt and libapt-pkg
-# for CVE-2026-109518 (fixed in 3.0.4), zlib1g for CVE-2026-85091 and CVE-2026-76844
-# (fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1), OpenSSL for CVE-2026-107494 and
-# CVE-2026-124709 (fixed in 3.5.10-1~deb13u1), libzstd1 for CVE-2026-124851 (fixed in
-# 1.5.7+dfsg-1+deb13u1), glibc for CVE-2026-19499 and CVE-2026-5435 (fixed in
-# 2.41-12+deb13u5). Drop each once the base image has it.
+FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
+# Debian fixes the pinned base image does not carry yet, each named: OpenSSL for
+# CVE-2026-107494 and CVE-2026-124709 (fixed in 3.5.10-1~deb13u1), libzstd1 for
+# CVE-2026-124851 (fixed in 1.5.7+dfsg-1+deb13u1), passwd and login.defs for
+# CVE-2026-150246 (fixed in 1:4.17.5-0+deb13u1), and glibc's 2.41-12+deb13u6 security
+# update. Drop each once the base image has it.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 zlib1g \
-      libssl3t64 openssl openssl-provider-legacy libzstd1 libc6 libc-bin \
- && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' apt)" ge 3.0.4 \
- && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' zlib1g)" ge 1:1.3.dfsg+really1.3.1-1+deb13u1 \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+      libssl3t64 openssl openssl-provider-legacy libzstd1 passwd login.defs libc6 libc-bin \
  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libssl3t64)" ge 3.5.10-1~deb13u1 \
  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' openssl)" ge 3.5.10-1~deb13u1 \
  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' openssl-provider-legacy)" ge 3.5.10-1~deb13u1 \
  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libzstd1)" ge 1.5.7+dfsg-1+deb13u1 \
- && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libc6)" ge 2.41-12+deb13u5 \
- && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libc-bin)" ge 2.41-12+deb13u5 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libc6)" ge 2.41-12+deb13u6 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' passwd)" ge 1:4.17.5-0+deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' login.defs)" ge 1:4.17.5-0+deb13u1 \
+ && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' libc-bin)" ge 2.41-12+deb13u6 \
  && rm -rf /var/lib/apt/lists/*
 # pip is never used at runtime, and its vendored packages only add scan findings.
 RUN rm -r /usr/local/lib/python3.*/site-packages/pip /usr/local/lib/python3.*/site-packages/pip-*.dist-info \

@@ -162,7 +162,7 @@ def test_runtime_image_carries_a_checksummed_age() -> None:
     assert "age/age age/age-plugin-batchpass" in text
     assert ("COPY", "--from=age /opt/age /opt/age") in runtime_stage()
     versions = set(re.findall(r"releases/download/(v[0-9.]+)/age-", text + inline))
-    assert versions == {"v1.3.2"}
+    assert versions == {"v1.4.0"}
 
 
 def test_runtime_image_carries_a_checksummed_rclone() -> None:
@@ -183,12 +183,12 @@ def test_runtime_image_carries_a_checksummed_rclone() -> None:
     # Without it every rclone test in the tests image would skip.
     assert "COPY --from=rclone /opt/rclone /opt/rclone" in inline
     versions = set(re.findall(r"releases/download/(v[0-9.]+)/rclone-\1-", text + inline))
-    assert versions == {"v1.76.0"}
+    assert versions == {"v1.76.1"}
 
 
 @pytest.mark.parametrize(
     ("name", "end", "version"),
-    [("trivy", "# GRYPE", "v0.77.0"), ("grype", "# RUNTIME", "v0.122.1")],
+    [("trivy", "# GRYPE", "v0.77.0"), ("grype", "# RUNTIME", "v0.124.0")],
 )
 def test_runtime_image_carries_checksummed_scanners(name: str, end: str, version: str) -> None:
     """Security scans run Trivy and Grype from /opt, pinned and checked per platform."""
@@ -407,7 +407,8 @@ def test_scan_exceptions_say_why_and_expire() -> None:
     assert grype and re.search(r"# expires \d{4}-\d{2}-\d{2}", grype_text)
     for rule in grype:
         assert set(rule) <= {"vulnerability", "fix-state", "package", "reason"}, rule
-        assert re.fullmatch(r"CVE-\d{4}-\d+|GHSA(-[0-9a-z]{4}){3}", rule["vulnerability"]), rule
+        known = r"CVE-\d{4}-\d+|GO-\d{4}-\d{4,}|GHSA(-[0-9a-z]{4}){3}"
+        assert re.fullmatch(known, rule["vulnerability"]), rule
         assert len(rule["reason"]) > 20, rule
 
 

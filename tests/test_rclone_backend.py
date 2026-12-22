@@ -33,7 +33,6 @@ from drydock.storage.rclone import (
     WRONG_KEY,
     RcloneBackend,
     Reserved,
-    connection_string,
     settings_for,
 )
 from drydock.storage.rclone_rc import READY_TIMEOUT, RcloneDaemon, RcloneError, log_record
@@ -393,7 +392,7 @@ async def test_secrets_reach_rclone_only_obscured(
     assert [m for m, _ in calls].count("core/obscure") == len(obscures)
 
 
-# CONNECTION STRINGS
+# STORED REMOTES
 
 
 @pytest.mark.parametrize(("field", "value"), [("user", "a]b"), ("folder", "x]y")])
@@ -412,9 +411,60 @@ async def test_a_closing_bracket_is_refused_before_the_ranged_read(
     assert "GET" not in [method for method, _ in calls]
 
 
-def test_connection_strings_quote_every_value() -> None:
-    conn = connection_string("sftp", {"user": "o'brien", "host": "h"}, "/f")
-    assert conn == ":sftp,host='h',user='o''brien':/f"
+async def test_ranged_reads_name_a_stored_remote_and_carry_no_settings(
+    daemon: RcloneDaemon, staging: Path, sftp: SftpServer, monkeypatch
+) -> None:
+    calls = spy(daemon, monkeypatch)
+    storage = backend(daemon, staging, sftp.config())
+    name = new_name()
+    await put(storage, upload_file(staging, b"zstd"), name)
+    for _ in range(2):
+        assert await asyncio.to_thread(storage.read_head, name, 4) == b"zstd"
+    again = backend(daemon, staging, sftp.config())
+    assert await asyncio.to_thread(lambda: b"".join(again.stream(name))) == b"zstd"
+    (created,) = [params for method, params in calls if method == "config/create"]
+    assert created["type"] == "sftp" and created["parameters"] == storage._settings()
+    assert re.fullmatch(r"drydock-[0-9a-f]{32}", created["name"])
+    read = [params["fs"] for method, params in calls if method == "GET"]
+    assert read == [f"{created['name']}:backups"] * 2
+    # Other settings never read through this remote.
+    wrong = backend(daemon, staging, sftp.config(**{"pass": "nope"}))
+    with pytest.raises(StorageError):
+        await asyncio.to_thread(wrong.read_head, name, 4)
+
+
+async def test_a_restarted_rclone_is_given_the_remote_again(
+    daemon: RcloneDaemon, staging: Path, sftp: SftpServer, monkeypatch
+) -> None:
+    storage = backend(daemon, staging, sftp.config())
+    name = new_name()
+    await put(storage, upload_file(staging, b"zstd"), name)
+    calls = spy(daemon, monkeypatch)
+    assert await asyncio.to_thread(storage.read_head, name, 4) == b"zstd"
+    old = daemon.pid
+    assert old is not None
+    os.kill(old, signal.SIGKILL)
+    await wait_until(lambda: daemon.pid not in (None, old), READY_TIMEOUT, "rclone to restart")
+    reads = [asyncio.to_thread(storage.read_head, name, 4) for _ in range(8)]
+    assert await asyncio.gather(*reads) == [b"zstd"] * 8
+    # Never the same name twice: storing one again would pull it from under a read.
+    stored = [params["name"] for method, params in calls if method == "config/create"]
+    assert len(stored) == len(set(stored)) == 2
+
+
+async def test_a_remote_stored_across_a_restart_never_reuses_its_name(
+    daemon: RcloneDaemon, staging: Path, sftp: SftpServer, monkeypatch
+) -> None:
+    """rclone died after remote() looked at the process: the next call stores the settings
+    again, while a read may be using the first remote."""
+    values = await asyncio.to_thread(backend(daemon, staging, sftp.config())._settings)
+    current = daemon._process
+    monkeypatch.setattr(daemon, "_process", None)
+    first = await asyncio.to_thread(daemon.remote, "sftp", values)
+    monkeypatch.setattr(daemon, "_process", current)
+    second = await asyncio.to_thread(daemon.remote, "sftp", values)
+    assert first != second
+    assert await asyncio.to_thread(daemon.remote, "sftp", values) == second
 
 
 async def test_quoting_round_trips(daemon: RcloneDaemon, staging: Path, tmp_path: Path) -> None:
@@ -622,7 +672,8 @@ async def test_logs_hold_no_secret_and_no_connection_string(
     await put(storage, upload_file(staging, b"zstd"), name)
     with pytest.raises(StorageError):
         await asyncio.to_thread(storage.read_head, new_name(), 10)
-    conn = connection_string("sftp", storage._settings(), "backups")
+    pairs = ",".join(f"{k}='{v}'" for k, v in storage._settings().items())
+    conn = f":sftp,{pairs}:backups"
     # Without the rc credentials: rclone logs the path of a request that fails auth.
     async with httpx.AsyncClient(
         transport=httpx.AsyncHTTPTransport(uds=str(daemon.socket_path)), base_url="http://rc"

@@ -28,7 +28,6 @@ from drydock.storage.rclone import (
     NOT_HTTPS,
     UNTRUSTED,
     RcloneBackend,
-    connection_string,
     settings_for,
 )
 from drydock.storage.rclone_rc import RcloneDaemon, RcloneError
@@ -250,11 +249,14 @@ async def test_the_certificate_reaches_rclone_only_as_a_trust_anchor(
     anchor = daemon.run_dir / "certs" / f"{fingerprint}.pem"
     assert anchor.read_text() == certs.pem(webdav.cert)
     assert oct(anchor.stat().st_mode & 0o777) == "0o600"
+    (stored,) = [params["name"] for method, params in calls if method == "config/create"]
     for method, params in calls:
         text = json.dumps(params)
         assert "BEGIN CERTIFICATE" not in text and "tls_cert" not in text
         if method == "GET":
-            assert f"description='drydock-cert-{fingerprint}'" in params["fs"]
+            assert params["fs"] == f"{stored}:backups"
+        elif method == "config/create":
+            assert params["parameters"]["description"] == f"drydock-cert-{fingerprint}"
         elif any(k in params for k in ("fs", "srcFs", "dstFs")):
             assert params["_config"] == {"CaCert": [str(anchor)]}
         else:
@@ -420,9 +422,10 @@ async def test_a_cold_ranged_read_fails_closed(
     name = new_name()
     (webdav.root / "backups" / name).write_bytes(b"zstd")
     storage = RcloneBackend(daemon, "webdav", webdav.config(), staging)
-    conn = connection_string("webdav", await asyncio.to_thread(storage._settings), "backups")
+    values = await asyncio.to_thread(storage._settings)
+    fs = f"{await asyncio.to_thread(daemon.remote, 'webdav', values)}:backups"
     with pytest.raises(RcloneError, match="unknown authority"):
-        await asyncio.to_thread(daemon.read_range, conn, name, 4)
+        await asyncio.to_thread(daemon.read_range, fs, name, 4)
     assert await asyncio.to_thread(storage.read_head, name, 4) == b"zstd"
 
 

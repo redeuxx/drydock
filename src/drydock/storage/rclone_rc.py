@@ -12,11 +12,11 @@ Security rules, all enforced here:
   raise it to DEBUG, which logs every call's parameters.
 - rclone echoes a failed call's input, secrets included, in its error body and in one
   ERROR log line. Drydock keeps only the error message and redacts that line.
-- --rc-serve makes GET /[<fs>]/<path> serve objects, honouring Range: the only ranged read
-  rclone offers (read_head). It needs the same auth and gives nothing copyfile could not.
-  read_range builds only remote-type connection strings and archive names, and log lines
-  holding a connection string (rclone logs the path of a request that failed auth) are
-  redacted.
+- --rc-serve makes GET /[<remote>:<folder>]/<path> serve objects, honouring Range: the only
+  ranged read rclone offers (read_head). It needs the same auth and gives nothing copyfile
+  could not. It refuses inline settings, so remote() first stores them under a name in
+  rclone's in-memory configuration. read_range serves only those remotes and archive names.
+- Log lines holding a connection string (rclone's form of inline settings) are redacted.
 - rclone takes RCLONE_<BACKEND>_* variables as option defaults, so its environment stays
   exactly the one below.
 
@@ -50,11 +50,12 @@ log = logging.getLogger("drydock.rclone")
 RCLONE_BINARY = Path("/opt/rclone/rclone")  # pinned and checksummed in the image
 LOG_LEVEL = "INFO"
 RC_USER = "drydock"
-# The rc methods the storage backends use, plus movefile. Never options/*, config/* (except
-# the provider list) or core/command.
+# The rc methods the storage backends use, plus movefile. Never options/*, core/command, or
+# config/*, except the provider list and create (for remote()).
 METHODS = frozenset(
     {
         "rc/noop",
+        "config/create",
         "config/providers",
         "core/obscure",
         "core/stats",
@@ -69,6 +70,7 @@ METHODS = frozenset(
 )
 READY_TIMEOUT = 15.0  # for rclone to answer after a start, and for a call to wait for that
 CALL_TIMEOUT = 60.0
+CREATE_TIMEOUT = 10.0  # to store a remote, which connects to nothing
 STOP_TIMEOUT = 10.0
 LOG_DRAIN_TIMEOUT = 5.0
 BACKOFF_INITIAL = 1.0
@@ -76,15 +78,16 @@ BACKOFF_MAX = 60.0
 STABLE_AFTER = 60.0  # an rclone that ran this long restarts without the built-up backoff
 MAX_LOG_LINE = 2000
 MAX_ERROR = 500
-# rclone v1.76.0 fs/rc/rcserver: "rc: writeError: failed to write JSON output from %#v: %v",
+# rclone v1.76.1 fs/rc/rcserver: "rc: writeError: failed to write JSON output from %#v: %v",
 # where %#v is the call's whole input.
 INPUT_DUMP = "failed to write JSON output from "
 # A connection string as rclone logs a served path, plain or percent-encoded. It holds the
 # options, passwords obscured (reversibly). A cut line has no closing bracket.
 CONNECTION_RE = re.compile(r"(?:\[|%5B)(?::|%3A)(?:sftp|smb|webdav|drive).*?(?:\]|%5D|$)", re.I)
-# What read_range may serve: an inline remote of a remote type (never a local path, which
-# would read drydock's own files) and an archive or test probe name.
-SERVED_FS_RE = re.compile(r":(?:sftp|smb|webdav|drive),[^\]\x00-\x1f\x7f]*")
+# What read_range may serve: a folder of a remote that remote() stored (never a local path,
+# which would read drydock's own files) and an archive or test probe name.
+REMOTE_KINDS = frozenset({"sftp", "smb", "webdav", "drive"})
+SERVED_FS_RE = re.compile(r"drydock-[0-9a-f]{32}:[^\]\x00-\x1f\x7f]*")
 PROBE_RE = re.compile(r"\.drydock-test-[0-9a-f]{32}")
 OBSCURED_RE = re.compile(r"[A-Za-z0-9_-]{22,8192}")
 MAX_OBSCURED = 256  # cached obscured secrets
@@ -123,6 +126,10 @@ class RcloneDaemon:
         # every distinct inline config it sees for good (fs.NewFs overriddenConfig), so each
         # secret is obscured once. ponytail: no lock, a race only obscures twice.
         self._obscured: dict[bytes, str] = {}
+        # sha256 of a remote's settings: its name, and the rclone process that holds it. One
+        # started since holds none.
+        self._remotes: dict[bytes, tuple[str, asyncio.subprocess.Process | None]] = {}
+        self._remotes_lock = threading.Lock()
         self._error: str | None = "rclone runs only in the primary drydock process."
         self._task: asyncio.Task[None] | None = None
         self._process: asyncio.subprocess.Process | None = None
@@ -269,11 +276,41 @@ class RcloneDaemon:
         self._obscured[key] = value
         return value
 
+    def remote(self, kind: str, values: Mapping[str, str]) -> str:
+        """The name of a remote holding these settings (secrets obscured), stored in rclone's
+        in-memory configuration on first use. Every store takes a new random name: rclone
+        writes a remote option by option, so a read through one being stored again could miss
+        its host key."""
+        if kind not in REMOTE_KINDS:
+            raise ValueError(f"Not a remote storage kind: {kind!r}")
+        settings = json.dumps([kind, dict(values)], sort_keys=True)
+        key = hashlib.sha256(settings.encode()).digest()
+        self._wait_running()  # not under the lock, where every waiting call would add up
+        with self._remotes_lock:
+            process = self._process
+            held = self._remotes.get(key)
+            if held is not None and held[1] is process:
+                return held[0]
+            name = f"drydock-{secrets.token_hex(16)}"
+            self.call(
+                "config/create",
+                {
+                    "name": name,
+                    "type": kind,
+                    "parameters": dict(values),
+                    # Never asks a question or starts an OAuth login; secrets stay as given.
+                    "opt": {"nonInteractive": True, "noObscure": True},
+                },
+                CREATE_TIMEOUT,
+            )
+            self._remotes[key] = (name, process)
+            return name
+
     def read_range(
         self, fs: str, remote: str, max_bytes: int, timeout: float = CALL_TIMEOUT
     ) -> bytes:
-        """The first max_bytes of remote in the inline remote fs, through --rc-serve, within
-        timeout in all (a server trickling bytes would never trip httpx's idle timeout)."""
+        """The first max_bytes of remote in fs (remote()'s name and a folder), within timeout
+        in all (a server trickling bytes would never trip httpx's idle timeout)."""
         if (
             not SERVED_FS_RE.fullmatch(fs)
             or not (NAME_RE.fullmatch(remote) or PROBE_RE.fullmatch(remote))
@@ -299,8 +336,8 @@ class RcloneDaemon:
             raise RcloneUnavailable("rclone has stopped.") from None
 
     def stream(self, fs: str, remote: str) -> Iterator[bytes]:
-        """All of remote in the inline remote fs, through --rc-serve, a chunk at a time (an
-        archive download). Each read waits at most CALL_TIMEOUT for bytes."""
+        """All of remote in fs (see read_range), a chunk at a time (an archive download). Each
+        read waits at most CALL_TIMEOUT for bytes."""
         if not SERVED_FS_RE.fullmatch(fs) or not NAME_RE.fullmatch(remote):
             raise ValueError("Not an allowed read.")
         self._wait_running()
@@ -380,7 +417,7 @@ def redact_connections(text: str) -> str:
 
 
 class RedactConnections(logging.Filter):
-    """httpx logs each request's URL at INFO, read_range's connection string included."""
+    """httpx logs each request's URL at INFO: no connection string gets out that way."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()

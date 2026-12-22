@@ -58,7 +58,7 @@ MAX_FLOWS = 64  # pending at once; the oldest goes first
 TOKEN_TIMEOUT = 15.0
 MAX_RESPONSE = 64 * 1024
 MAX_PASTE = 4096
-# Tokens go into rclone's connection string: no quotes, brackets or control characters.
+# Tokens go into rclone's settings: no quotes, brackets, or control characters.
 TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=-]{1,4096}")
 CODE_RE = re.compile(r"[A-Za-z0-9._~+/=-]{1,2048}")
 STATE_RE = re.compile(r"[A-Za-z0-9_-]{43}")
