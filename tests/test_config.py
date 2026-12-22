@@ -4,7 +4,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import PlainTextResponse
 
 from drydock.config import ConfigError, load_settings
 from tests.conftest import new_key
@@ -163,6 +166,23 @@ def test_allowed_hosts_default_and_wildcard() -> None:
     assert settings.allowed_hosts == ("drydock.example.com", "localhost", "127.0.0.1")
     with pytest.raises(ConfigError, match="must not contain"):
         load_settings(env(DRYDOCK_SECRET_KEY=new_key(), DRYDOCK_ALLOWED_HOSTS="*"))
+
+
+@pytest.mark.anyio
+async def test_an_ipv6_base_url_answers_on_its_host_header() -> None:
+    settings = load_settings(
+        env(DRYDOCK_SECRET_KEY=new_key(), DRYDOCK_BASE_URL="http://[FD00:0:0::1]:8000")
+    )
+    assert settings.base_url == "http://[fd00::1]:8000", "as a browser sends it"
+    assert settings.allowed_hosts == ("[fd00::1]", "localhost", "127.0.0.1")
+    listed = env(DRYDOCK_SECRET_KEY=new_key(), DRYDOCK_ALLOWED_HOSTS="fd00::2 [fd00::3]")
+    assert load_settings(listed).allowed_hosts[:2] == ("[fd00::2]", "[fd00::3]")
+    app = TrustedHostMiddleware(PlainTextResponse("ok"), list(settings.allowed_hosts))
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=settings.base_url) as client:
+        assert (await client.get("/")).status_code == 200
+        other = await client.get("/", headers={"Host": "[fd00::2]:8000"})
+        assert other.status_code == 400
 
 
 def test_paths_proxies_and_timezone() -> None:

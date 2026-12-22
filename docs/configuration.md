@@ -4,7 +4,7 @@
 |---|---|---|
 | `DRYDOCK_SECRET_KEY_FILE` | | Path to the key file (preferred). Several keys, newest first, allow rotation. |
 | `DRYDOCK_SECRET_KEY` | | The key itself, if a file is not possible. |
-| `DRYDOCK_BASE_URL` | `http://localhost:8000` | Origin users browse to, exactly (scheme, host and port). Used for CSRF origin checks and cookie flags. Set it in `.env` next to `compose.yaml`. |
+| `DRYDOCK_BASE_URL` | `http://localhost:8000` | Origin users browse to, exactly (scheme, host and port). Used for CSRF origin checks and cookie flags. An IPv6 address goes in brackets: `http://[fd00::1]:8000`. Set it in `.env` next to `compose.yaml`. |
 | `DRYDOCK_ALLOWED_HOSTS` | host of the base URL | Accepted `Host` headers. `localhost` and `127.0.0.1` are always allowed. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Proxies whose `X-Forwarded-For` is trusted. Required behind a reverse proxy; see below. |
 | `DRYDOCK_STAGING_DIR` | `/data/staging` | Scratch space for transfers. A backup needs about the size of its largest member (volume, bind mount or image) here; mount a larger disk if needed. It must not be the data or run directory or contain them. It must belong to this one installation and hold nothing else: archives uploaded for a restore wait in its `uploads` folder for 24 hours. Drydock deletes its own scratch names there (`member-*`, `probe-*.tar`, `trash-*`, `restore-<number>`) at startup, and in an hourly cleanup (scratch files only while no run is active; a staged restore once its run is finished). |

@@ -157,9 +157,7 @@ def parse_base_url(value: str) -> str:
         raise ConfigError(
             "DRYDOCK_BASE_URL must point at the root path; sub-paths are not supported."
         )
-    host = parts.hostname
-    if ":" in host:
-        host = f"[{host}]"
+    host = bracketed(parts.hostname)
     default_port = 443 if parts.scheme == "https" else 80
     netloc = host if port in (None, default_port) else f"{host}:{port}"
     return f"{parts.scheme}://{netloc}"
@@ -193,13 +191,22 @@ def parse_proxies(value: str | None) -> tuple[str, ...]:
     return tuple(items)
 
 
+def bracketed(host: str) -> str:
+    """An IPv6 address as browsers send it in the Host header, which is what the host check
+    compares: shortened and in brackets. Any other host as it is."""
+    try:
+        return f"[{ipaddress.IPv6Address(host.removeprefix('[').removesuffix(']'))}]"
+    except ValueError:
+        return host
+
+
 def parse_allowed_hosts(value: str | None, base_url: str) -> tuple[str, ...]:
     base_host = urlsplit(base_url).hostname or ""
     hosts = split_list(value) or [base_host]
     if "*" in hosts:
         raise ConfigError("DRYDOCK_ALLOWED_HOSTS must not contain '*'; list the real host names.")
     # Loopback names cannot be used for DNS rebinding, and the SSH tunnel and HEALTHCHECK use them.
-    return tuple(dict.fromkeys([h.lower() for h in hosts] + ["localhost", "127.0.0.1"]))
+    return tuple(dict.fromkeys([bracketed(h.lower()) for h in hosts] + ["localhost", "127.0.0.1"]))
 
 
 @functools.cache
