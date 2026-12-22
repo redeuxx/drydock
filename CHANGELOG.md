@@ -2,6 +2,26 @@
 
 Notable changes to drydock. Versions follow [semantic versioning](https://semver.org/); release images are tagged `X.Y.Z` and `X.Y` (see [docs/development.md](docs/development.md#releases)).
 
+## Unreleased
+
+### Security
+- A restore refuses an archive whose container settings spell a checked field in another case (`privileged`). Docker applies such a field, but the plan showed no flag for it, so an admin with a crafted archive could get past the superadmin check and the host-path denylist.
+- Viewers and operators no longer see the address in an SSH host's connection error: not on the host's containers page, the Images page, or a run's page, nor after an action on containers. Runs from before the upgrade keep the text they have.
+
+### Fixes
+- A backup fails when Docker sends only part of a volume, bind mount, or image, instead of ending as done with an archive a restore refuses. Sockets, FIFOs, and device files are left out with a line in the run log; one of them made the whole archive impossible to restore.
+- An image whose tag has moved to a newer one is saved itself, not the newer image under its name. An image scope backup fails when the image is gone. Backups of images made while the tag pointed elsewhere hold the wrong image: back those containers up again.
+- An update keeps the command of a container that has its own entrypoint.
+- A policy for every stack goes on past a stack it cannot plan, and lists it.
+- A policy's backup first counts as failed when its job no longer backs up what the policy updates.
+- An overwrite restore checks that the containers it refers to exist before it replaces any data, and warns when it would cut another container off from its network. A skipped directory that other containers use no longer blocks a restore.
+- A container's recovery during an update, and a crash soon after a restart, are alerted.
+- A host cannot be deleted while an update or restore runs on it, and saving a host without a connection change no longer cuts off its runs.
+- Restores in the bell and the activity feed link to their run instead of a missing page.
+- Forms that need a recent password ask for it before you fill them in, and changing only the security setting of an email target is no longer ignored.
+- Lists that refresh by themselves wait while you use the keyboard in them or an action runs. Going back keeps favourites and folded menus, and the "Settings saved" note goes away.
+- An IPv6 address works in `DRYDOCK_BASE_URL`.
+
 ## 0.5.0 (2026-12-21)
 
 **Upgrading:** this version adds a table of image scans, a scan interval, and a notification target for alerts to the installation table, so copy the `drydock-data` volume first ([Upgrading](docs/operations.md#upgrading)). Drydock now scans the images your containers use once a day: it downloads about 7 GB of vulnerability databases into the data volume and needs internet access for them. With less than 9 GiB free there, it skips the download. To scan only when asked, change **Admin > Settings > Scan images for vulnerabilities** ([Security scans](docs/security-scans.md)).
