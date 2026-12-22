@@ -2274,3 +2274,95 @@ def test_creating_a_skipped_directory_does_not_block_binds_inside_it() -> None:
 def test_plans_without_skipped_binds_summarize_as_before() -> None:
     plan = build(web_archive(), target(), choice("overwrite"))
     assert "mkdirs" not in p.summary(plan, "local")
+
+
+# FIELD NAMES DOCKER READS IN ANY CASE
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda info: info["HostConfig"].update(privileged=True),
+        lambda info: info["HostConfig"].update(PRIVILEGED=True),
+        lambda info: info["HostConfig"].update(binds=["/:/host"]),
+        lambda info: info["HostConfig"].update({"Bind\u017f": ["/:/host"]}),  # Go folds it to s
+        lambda info: info["HostConfig"].update(pidMode="host"),
+        lambda info: info["HostConfig"].update(maskedPaths=[]),
+        lambda info: info["Config"].update(hostconfig={"Privileged": True}),
+        lambda info: info["Config"].update(networkingConfig={}),
+        lambda info: info["HostConfig"].update(
+            Mounts=[{"Type": "volume", "type": "bind", "Source": "/", "Target": "/h"}]
+        ),
+        lambda info: info["HostConfig"].update(
+            Mounts=[
+                {
+                    "Type": "volume",
+                    "Source": "shop_content",
+                    "Target": "/h",
+                    "VolumeOptions": {"driverConfig": {"Name": "local"}},
+                }
+            ]
+        ),
+    ],
+)
+def test_a_field_spelled_another_way_is_refused(change: Any) -> None:
+    """Docker applies it, and no flag or denylist check would have seen it."""
+    info = web_info()
+    change(info)
+    archive = make_archive([info], networks=(net_info(),))
+    assert "spells a field in a way Docker accepts" in refused(archive, target(), choice())
+
+
+# CONTAINERS OUTSIDE THE RESTORE
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        {"NetworkMode": "container:" + hexid("vpn")},
+        {"VolumesFrom": ["vpn:ro"]},
+        {"Links": ["/db:/web/db", "/vpn:/web/vpn"]},
+    ],
+)
+def test_an_overwrite_needs_the_containers_it_refers_to(host: dict[str, Any]) -> None:
+    """Found out only at the start, the original's data would be gone already."""
+    info = web_info()
+    info["HostConfig"].update(host)
+    archive = make_archive([info], networks=(net_info(),))
+    ref = hexid("vpn") if "NetworkMode" in host else "vpn"
+    assert ref in p.lookups(*archive, choice("overwrite")).containers
+    gone = refused(archive, target(references={"db": True}), choice("overwrite"))
+    assert f"needs container {ref}, which does not exist" in gone
+    stopped = target(references={"db": True, ref: False})
+    if "VolumesFrom" in host:
+        build(archive, stopped, choice("overwrite"))
+    else:
+        assert "is not running" in refused(archive, stopped, choice("overwrite"))
+    build(archive, target(references={"db": True, ref: True}), choice("overwrite"))
+
+
+def test_an_overwrite_warns_about_containers_that_join_its_network() -> None:
+    info = web_info()
+    on = target(
+        containers={"web": info},
+        network_users=(
+            p.NetworkUse(hexid("app"), "app", info["Id"]),
+            p.NetworkUse(hexid("other"), "other", hexid("elsewhere")),
+        ),
+    )
+    plan = build(make_archive([info], networks=(net_info(),)), on, choice("overwrite"))
+    [warning] = [w for w in plan.warnings if "uses the network of" in w]
+    assert warning.startswith("Container app uses the network of web")
+
+
+def test_a_skipped_directory_other_containers_use_does_not_block_the_restore() -> None:
+    """One that exists, so one in use, is left as it is (docs/backups.md)."""
+    use = p.BindUse(hexid("plex"), "plex", "running", "/srv/cache")
+    plan = build(skipped_bind_archive(), target(bind_users=(use,)), choice("overwrite"))
+    assert [d.path for d in plan.mkdirs] == ["/srv/cache"]
+    same = {path: path for path in p.resolution_paths(plan)}
+    assert p.resolved_problems(plan, same) == []
+    # Data written into it is another matter.
+    archive = make_archive([with_binds(web_info(), [("/srv/cache", "/cache", True)])])
+    on = target(bind_users=(use,))
+    assert "also used by running container plex" in refused(archive, on, choice("overwrite"))

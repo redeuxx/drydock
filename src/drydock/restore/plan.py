@@ -59,6 +59,7 @@ from drydock.hosts.client import api_tuple
 from drydock.hosts.inventory import PROJECT_LABEL, SERVICE_LABEL
 from drydock.restore import risk
 from drydock.restore.risk import RiskFlag
+from drydock.restore.verify import go_fields
 from drydock.security import hostpaths
 from drydock.security.hostpaths import HostPathError
 
@@ -126,6 +127,79 @@ KEPT_COMPOSE_LABELS = frozenset(
 DROPPED_COMPOSE_LABELS = frozenset(
     {"project.working_dir", "project.config_files", "project.environment_file", "replace"}
 )
+
+
+# Docker matches the create body's keys to its fields ignoring case, so a "privileged" beside
+# or instead of Privileged would apply without any check here having seen it. An archived
+# container that spells one of these another way is refused: the fields the planner and
+# risk.flags read, drop or show, by the object that holds them.
+CONFIG_FIELDS = (
+    *BODY_KEYS,
+    "Hostname",
+    "Domainname",
+    "MacAddress",
+    "User",
+    "Image",
+    "Labels",
+    "Env",
+    "Cmd",
+    "Entrypoint",
+    "WorkingDir",
+    "Volumes",
+    "ExposedPorts",
+    "Healthcheck",
+    "NetworkDisabled",
+)
+HOST_FIELDS = (
+    *risk.HOST_MODES,
+    *risk.LISTED_FIELDS,
+    *CONTAINER_NETWORK_DROPS,
+    "Binds",
+    "Mounts",
+    "Tmpfs",
+    "VolumesFrom",
+    "VolumeDriver",
+    "Privileged",
+    "SecurityOpt",
+    "Runtime",
+    "Sysctls",
+    "Cgroup",
+    "CgroupParent",
+    "OomScoreAdj",
+    "OomKillDisable",
+    "CapDrop",
+    "GroupAdd",
+    "ReadonlyRootfs",
+    "ContainerIDFile",
+    "MaskedPaths",
+    "ReadonlyPaths",
+    "AutoRemove",
+    "RestartPolicy",
+    "LogConfig",
+    "StorageOpt",
+    "Annotations",
+    "Isolation",
+)
+MOUNT_FIELDS = (
+    "Type",
+    "Source",
+    "Target",
+    "ReadOnly",
+    "Consistency",
+    "BindOptions",
+    "VolumeOptions",
+    "TmpfsOptions",
+    "ImageOptions",
+    "ClusterOptions",
+)
+BIND_OPTION_FIELDS = (
+    "Propagation",
+    "NonRecursive",
+    "CreateMountpoint",
+    "ReadOnlyNonRecursive",
+    "ReadOnlyForceRecursive",
+)
+VOLUME_OPTION_FIELDS = ("NoCopy", "Labels", "Subpath", "DriverConfig")
 
 
 class PlanError(Exception):
@@ -283,6 +357,15 @@ class Lookup:
 
 
 @dataclass(frozen=True)
+class NetworkUse:
+    """A container that joins another one's network (network_mode: container:<ref>)."""
+
+    id: str
+    name: str
+    ref: str  # a name or an ID, as its configuration gives it
+
+
+@dataclass(frozen=True)
 class TargetInfo:
     host_id: int
     host_name: str
@@ -308,6 +391,11 @@ class TargetInfo:
     # Lookup.projects: the names of each project's containers (helpers and originals an
     # overwrite renamed are left out).
     projects: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # Lookup.containers by the reference as given, resolved as Docker would (a name, an ID or
+    # a prefix of one): whether the container runs. One missing here does not exist. None:
+    # not looked up, so not checked.
+    references: dict[str, bool] | None = None
+    network_users: tuple[NetworkUse, ...] = ()
 
 
 # STEPS
@@ -475,6 +563,11 @@ def container_refs(info: dict[str, Any]) -> list[str]:
     return refs
 
 
+def linked_containers(host: Mapping[str, Any]) -> list[str]:
+    """The containers HostConfig.Links names ("/db:/web/db" or "db:db")."""
+    return [str(link).split(":", 1)[0].lstrip("/") for link in host.get("Links") or []]
+
+
 def network_mode_network(info: dict[str, Any]) -> str | None:
     mode = (info.get("HostConfig") or {}).get("NetworkMode") or ""
     if not mode or mode in DEFAULT_NETWORKS or mode.startswith("container:"):
@@ -580,6 +673,22 @@ def shape_ok(info: dict[str, Any]) -> bool:
     return all(isinstance(host.get(k) or "", str) for k in CONTAINER_MODE_FIELDS)
 
 
+def spelled_as_docker(info: dict[str, Any]) -> bool:
+    """Whether every field of a shape_ok container config that a check reads (CONFIG_FIELDS
+    and the like) is spelled exactly as Docker spells it."""
+    host = info.get("HostConfig") or {}
+    try:
+        go_fields(info.get("Config") or {}, *CONFIG_FIELDS)
+        go_fields(host, *HOST_FIELDS)
+        for mount in host.get("Mounts") or []:
+            go_fields(mount, *MOUNT_FIELDS)
+            go_fields(mount.get("BindOptions") or {}, *BIND_OPTION_FIELDS)
+            go_fields(mount.get("VolumeOptions") or {}, *VOLUME_OPTION_FIELDS)
+    except ValueError:
+        return False
+    return True
+
+
 def archive_problems(manifest: m.Manifest, configs: Mapping[str, Any]) -> list[str]:
     """Every archive-supplied name and ref that a Docker call could see, checked."""
     problems: list[str] = []
@@ -613,6 +722,12 @@ def archive_problems(manifest: m.Manifest, configs: Mapping[str, Any]) -> list[s
         if not shape_ok(info):
             problems.append(f"The configuration of container {entry.name} is not valid.")
             continue
+        if not spelled_as_docker(info):
+            problems.append(
+                f"The configuration of container {entry.name} spells a field in a way Docker "
+                "accepts but never writes, which would hide it from the checks of this restore."
+            )
+            continue
         if info.get("Id") != entry.id or info.get("Name") != f"/{entry.name}":
             problems.append(f"The configuration of container {entry.name} does not match.")
         image = (info.get("Config") or {}).get("Image")
@@ -626,7 +741,7 @@ def archive_problems(manifest: m.Manifest, configs: Mapping[str, Any]) -> list[s
         for mount in info.get("Mounts") or []:
             if mount.get("Type") == "volume":
                 name("volume", mount.get("Name"))
-        for ref in container_refs(info):
+        for ref in (*container_refs(info), *linked_containers(info.get("HostConfig") or {})):
             name("container", ref)
     for network in manifest.networks:
         name("network", network.name)
@@ -826,6 +941,7 @@ def lookups(manifest: m.Manifest, configs: Mapping[str, Any], choice: Choice) ->
         if not isinstance(info, dict):
             continue
         containers |= set(container_refs(info))
+        containers |= set(linked_containers(info.get("HostConfig") or {}))
         networks |= {n for n in endpoint_networks(info) if n not in DEFAULT_NETWORKS}
         if (mode_network := network_mode_network(info)) is not None:
             networks.add(mode_network)
@@ -1370,6 +1486,7 @@ def plan_containers(draft: Draft) -> None:
             if (checked := draft.path(hostpaths.check_bind, source)) is not None:
                 draft.bind_sources.add(checked)
         check_body(draft, name, body)
+        check_references(draft, name, body, created, running[entry.id])
         host = body["HostConfig"]
         if host.get("Tmpfs") or any(mt.get("Type") == "tmpfs" for mt in host.get("Mounts") or []):
             draft.warnings.append(f"tmpfs mounts start empty: those of {name} hold no data.")
@@ -1503,6 +1620,35 @@ def check_body(draft: Draft, name: str, body: dict[str, Any]) -> None:
                 )
 
 
+def check_references(
+    draft: Draft, name: str, body: dict[str, Any], created: frozenset[str], start: bool
+) -> None:
+    """The containers outside this restore that a create body refers to must exist, and run
+    where Docker needs that to start it. An overwrite would only find out after it had
+    replaced the original's data."""
+    known = draft.target.references
+    if known is None:
+        return
+    host = body["HostConfig"]
+    joined = {
+        str(host[key]).removeprefix("container:")
+        for key in CONTAINER_MODE_FIELDS
+        if str(host.get(key) or "").startswith("container:")
+    } | set(linked_containers(host))
+    mounted = {str(entry).split(":", 1)[0] for entry in host.get("VolumesFrom") or []}
+    for ref in sorted((joined | mounted) - created):
+        if ref not in known:
+            draft.errors.append(
+                f"Container {name} needs container {ref}, which does not exist on host "
+                f"{draft.host}."
+            )
+        elif start and ref in joined and not known[ref]:
+            draft.errors.append(
+                f"Container {name} needs container {ref}, which is not running on host "
+                f"{draft.host}. Start it first."
+            )
+
+
 def inside(address: str, subnets: list[str]) -> bool:
     """Whether address lies in one of the subnets. Docker accepts a static address only on
     a subnet the network was configured with."""
@@ -1543,6 +1689,16 @@ def plan_originals(draft: Draft) -> None:
         draft.originals.append(
             Original(info["Id"], entry.name, old_name, live, inventory.stop_timeout(info))
         )
+    originals = {o.id: o.name for o in draft.originals}
+    refs = {**originals, **{i[:12]: n for i, n in originals.items()}}
+    refs |= {n: n for n in originals.values()}
+    draft.warnings += [
+        f"Container {use.name} uses the network of {refs[use.ref]}, which this restore makes "
+        f"again: {use.name} loses its network and must be made again afterwards (docker "
+        "compose up -d --force-recreate for a Compose stack)."
+        for use in target.network_users
+        if use.ref in refs and use.id not in originals
+    ]
 
 
 def plan_networks(draft: Draft) -> None:
@@ -2257,9 +2413,19 @@ def volume_target(
     return True
 
 
+def user_targets(
+    write_targets: Iterable[str], written: Iterable[str], mkdirs: Iterable[MakeDir]
+) -> list[str]:
+    """The write targets no other live container may use. Not the directories only created
+    where missing (plan_skipped_bind): one that exists, so one in use, is left as it is."""
+    filled = {d for path in written for d in (path, posixpath.dirname(path))}
+    return sorted(set(write_targets) - ({made.path for made in mkdirs} - filled))
+
+
 def check_users(draft: Draft) -> None:
     """Live containers other than the originals must not use what this restore writes."""
     originals = {o.id for o in draft.originals}
+    targets = user_targets(draft.write_targets, draft.written, draft.mkdirs)
     for volume in sorted(draft.written_volumes):
         for use in draft.target.volume_users.get(volume, ()):
             if use.id in originals:
@@ -2289,7 +2455,7 @@ def check_users(draft: Draft) -> None:
         source = "/" + posixpath.normpath(use.source).lstrip("/")
         if live and (clean := normalized_or_none(use.source)) is not None:
             draft.live_users.append(BindUse(use.id, use.name, use.state, clean))
-        for path in sorted(draft.write_targets):
+        for path in targets:
             if hostpaths.overlaps(source, path):
                 # Locked like a volume's users, so a stop-mode backup of a stopped user
                 # cannot start it again on the path mid-restore.
@@ -2453,7 +2619,10 @@ def resolved_relations(plan: RestorePlan, resolved: Mapping[str, str]) -> list[s
             sources = {source, resolved.get(source, source)}
             if any(hostpaths.overlaps(d, s) for d in directories for s in sources):
                 problems.append(f"The compose directory {directory} is mounted by {what}.")
-    targets = [(w, {w, resolved.get(w, w)}) for w in plan.write_targets]
+    targets = [
+        (w, {w, resolved.get(w, w)})
+        for w in user_targets(plan.write_targets, plan.written, plan.mkdirs)
+    ]
     for use in plan.live_users:
         sources = {use.source, resolved.get(use.source, use.source)}
         for path, reals in targets:

@@ -776,6 +776,14 @@ FUZZ: dict[str, tuple[Callable[[Env, pytest.MonkeyPatch], str], str | None]] = {
         inner(SYMLINK, TarEntry("./h", tarfile.LNKTYPE, linkname="./a/shadow")),
         "symbolic link",
     ),
+    "write-through-hardlinked-symlink": (
+        inner(
+            SYMLINK,
+            TarEntry("./b", tarfile.LNKTYPE, linkname="./a"),
+            TarEntry("./b/passwd", data=b"x"),
+        ),
+        "writes through a symbolic link",
+    ),
     "chrdev": (inner(TarEntry("./d", tarfile.CHRTYPE)), "device node or FIFO"),
     "blkdev": (inner(TarEntry("./d", tarfile.BLKTYPE)), "device node or FIFO"),
     "fifo": (inner(TarEntry("./d", tarfile.FIFOTYPE)), "device node or FIFO"),

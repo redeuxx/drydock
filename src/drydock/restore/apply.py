@@ -116,6 +116,7 @@ from drydock.restore.plan import (
     ImageStep,
     Lookup,
     MakeDir,
+    NetworkUse,
     RestorePlan,
     TargetInfo,
     compose_live_notes,
@@ -233,6 +234,8 @@ def inspect_target(
       mounts (inspect_volume each mounted local volume; hostpaths.host_volume_device).
     - volumes: also every volume a looked-up container mounts (data-only maps by
       destination and needs their Driver and Options).
+    - references: every looked-up container Docker resolves, by the reference as given.
+    - network_users: every container that joins another one's network.
     - own, own_networks, own_volumes, protected_repos: from inventory.own_ids.
     - own_paths: the bind Sources of every own container, the Mountpoints (and devices) of
       own_volumes and info()['DockerRootDir'].
@@ -240,8 +243,11 @@ def inspect_target(
     """
     api = handle.client.api
     containers: dict[str, dict] = {}
+    references: dict[str, bool] = {}
     for name in sorted(lookup.containers):
         info = by_name(api, name)
+        if info is not None:
+            references[name] = bool((info.get("State") or {}).get("Running"))
         if info is not None and str(info.get("Name") or "").lstrip("/") == name:
             containers[name] = info
     wanted = set(lookup.volumes)
@@ -270,10 +276,15 @@ def inspect_target(
 
     volume_users: dict[str, list[ContainerUse]] = {}
     bind_users: list[BindUse] = []
+    network_users: list[NetworkUse] = []
     for raw in api.containers(all=True):
         names = raw.get("Names") or []
         name = str(names[0]).lstrip("/") if names else str(raw["Id"])[:12]
         state = str(raw.get("State") or "")
+        network_mode = str((raw.get("HostConfig") or {}).get("NetworkMode") or "")
+        if network_mode.startswith("container:"):
+            ref = network_mode.removeprefix("container:")
+            network_users.append(NetworkUse(raw["Id"], name, ref))
         for mount in raw.get("Mounts") or []:
             volume = str(mount.get("Name") or "")
             if mount.get("Type") == "volume" and OBJECT_NAME_RE.fullmatch(volume):
@@ -339,6 +350,8 @@ def inspect_target(
         own_paths=frozenset(own_paths),
         protected_repos=frozenset(protected),
         projects=projects,
+        references=references,
+        network_users=tuple(network_users),
     )
 
 

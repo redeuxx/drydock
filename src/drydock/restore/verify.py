@@ -40,6 +40,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -97,6 +98,7 @@ FIRST_HEAD_BYTES = 64 * 1024  # what preview reads first
 TOO_LARGE = "the manifest is larger than the preview"
 MAX_INNER_ENTRIES = 10_000_000
 MAX_INNER_LINKS = 1_000_000
+SPECIAL_KINDS = (b"3", b"4", b"6")  # character device, block device, FIFO
 MAX_LONG_NAME = 64 * 1024
 MAX_STAGED_METADATA = 256 * 1024 * 1024
 # load_staged parses every config/ member at once, on each plan page and request, and a
@@ -896,12 +898,15 @@ class InnerTarGuard:
       "dir" streams name everything "." or "./..."; in "dir" and "image" streams the root
       is a directory; a "file" stream holds exactly one regular file named file_name;
     - nothing at or under a symlink seen earlier (compared by canonical path, with empty
-      and "." components dropped), and no hard link to or through one.
+      and "." components dropped), and no hard link through one. A hard link to one is a
+      symlink too (only in a directory's data, where cp -al makes them).
     facts() reports the root's mode and owner and whether any regular file or hard link
     is setuid or setgid, or any entry carries security.capability. capture collects the
     bodies of the named regular files (image metadata), each of which may appear only
     once. rename_to (pass 2, file binds) replaces the one entry's header with one of that
-    name, keeping its owner, mode, time and xattr.
+    name, keeping its owner, mode, time and xattr. drop (a backup, engine/capture.py)
+    leaves device nodes and FIFOs, and hard links to them, out of what feed() returns
+    instead of refusing them, and is called with the name of each.
     """
 
     def __init__(
@@ -912,6 +917,7 @@ class InnerTarGuard:
         capture: Iterable[str] = (),
         *,
         label: str = "The tar stream",
+        drop: Callable[[str], None] | None = None,
     ) -> None:
         if kind == "file" and not file_name:
             raise ValueError("a file stream needs its file name")
@@ -923,6 +929,8 @@ class InnerTarGuard:
         self.file_name = file_name
         self.rename_to = rename_to
         self.label = label
+        self._drop = drop
+        self._dropped: set[str] = set()  # canonical paths
         self.captured: dict[str, bytes] = {}
         self._capture = frozenset(capture)
         self._header = bytearray()  # the header block being read
@@ -1021,8 +1029,10 @@ class InnerTarGuard:
             if not self._ext_left:
                 self._end_extension()
             return b""
-        if header.kind in (b"3", b"4", b"6"):
-            raise self._fail("holds a device node or FIFO")
+        if header.kind in SPECIAL_KINDS:
+            if self._drop is None:
+                raise self._fail("holds a device node or FIFO")
+            return self._main(header, block)
         # Not "7" (contiguous file) either: Docker's extractor refuses it, and containerd's
         # image importer skips it, so it would not be read as the guard reads it.
         if header.kind not in (b"0", b"\0", b"5", b"2", b"1"):
@@ -1153,7 +1163,18 @@ class InnerTarGuard:
             if len(self._links) > MAX_INNER_LINKS:
                 raise self._fail("holds too many symbolic links")
         elif kind == b"1":
-            self._check_hard_link(raw_link.decode("utf-8", "surrogateescape"))
+            target = self._check_hard_link(raw_link.decode("utf-8", "surrogateescape"))
+            if link_key(target) in self._links:  # one more name of a symlink
+                self._links.add(link_key(canonical))
+                if len(self._links) > MAX_INNER_LINKS:
+                    raise self._fail("holds too many symbolic links")
+        if self._drop is not None and (
+            kind in SPECIAL_KINDS or (kind == b"1" and target in self._dropped)
+        ):
+            self._dropped.add(canonical)
+            self._drop(name)
+            self._end_entry()
+            return b""
         # Docker applies a hard link's mode (and owner) to the inode it links to.
         if (kind in (b"0", b"\0", b"1") and header.mode & 0o6000) or CAPABILITY_XATTR in pax:
             self._setid = True
@@ -1176,11 +1197,14 @@ class InnerTarGuard:
             released = self._renamed(size, header.mode, uid, gid, mtime, pax)
         else:
             released = bytes(self._held) + block
+        self._end_entry()
+        self._skip = -(-size // BLOCK) * BLOCK if regular else 0
+        return released
+
+    def _end_entry(self) -> None:
         self._held.clear()
         self._seen_ext.clear()
         self._pax = self._long_name = self._long_link = None
-        self._skip = -(-size // BLOCK) * BLOCK if regular else 0
-        return released
 
     def _pax_int(self, pax: dict[str, bytes], key: str, default: int) -> int:
         if key not in pax:
@@ -1225,14 +1249,18 @@ class InnerTarGuard:
             if hasher.copy().digest() in self._links:
                 raise self._fail("writes through a symbolic link")
 
-    def _check_hard_link(self, target: str) -> None:
+    def _check_hard_link(self, target: str) -> str:
         parts = target.split("/")
         if "\0" in target or target.startswith("/") or ".." in parts:
             raise self._fail("holds a hard link outside its root")
         canonical = "/".join(p for p in parts if p not in ("", "."))
         if not canonical:
             raise self._fail("holds a hard link outside its root")
-        self._check_links(canonical)
+        # Docker makes the link without following its target, but does follow the target's
+        # parent directories. Some versions then set the mode and times through the link: that
+        # reaches only the helper's own files and the one mount being written.
+        self._check_links(posixpath.dirname(canonical) if self.kind == "dir" else canonical)
+        return canonical
 
     def _renamed(
         self, size: int, mode: int, uid: int, gid: int, mtime: float, pax: dict[str, bytes]
