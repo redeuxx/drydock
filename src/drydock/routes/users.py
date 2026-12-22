@@ -12,7 +12,7 @@ from drydock.db import get_db
 from drydock.models import User, UserSession
 from drydock.routes.auth import FormStr, client_ip, validate_username
 from drydock.security import passwords, sessions
-from drydock.security.rbac import Role, require_recent_auth, require_role
+from drydock.security.rbac import Role, has_recent_auth, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.templating import render, see_other
 
@@ -74,7 +74,7 @@ def deny_last_superadmin(
         target=f"user:{user.id}",
         outcome="denied",
         ip=client_ip(request),
-        details={"reason": "last superadmin"},
+        details={"username": user.username, "reason": "last superadmin"},
     )
     db.commit()
     return edit_page(request, db, auth, user, 409, LAST_SUPERADMIN)
@@ -102,6 +102,9 @@ def list_users(request: Request, auth: Superadmin, db: Session = Depends(get_db)
 
 @router.get("/new")
 def new_user_form(request: Request, auth: Superadmin) -> Response:
+    # Ask for the password before the form is filled in, not after (the POST would discard it).
+    if not has_recent_auth(auth):
+        return see_other(request, "/reauth?next=/users/new")
     return render(request, "users/new.html", auth=auth, errors=[], username="", role="viewer")
 
 
@@ -179,7 +182,7 @@ def change_role(
         action="user.role",
         target=f"user:{user.id}",
         ip=client_ip(request),
-        details={"from": old_role.name, "to": new_role.name},
+        details={"username": user.username, "from": old_role.name, "to": new_role.name},
     )
     db.commit()
     return done(request, user)
@@ -204,7 +207,12 @@ def set_disabled(
         sessions.revoke_user(db, user.id)
     action = "user.disable" if user.disabled else "user.enable"
     audit.record(
-        db, actor=auth.user.username, action=action, target=f"user:{user.id}", ip=client_ip(request)
+        db,
+        actor=auth.user.username,
+        action=action,
+        target=f"user:{user.id}",
+        ip=client_ip(request),
+        details={"username": user.username},
     )
     db.commit()
     return done(request, user)
@@ -233,6 +241,7 @@ def reset_password(
         action="user.password_reset",
         target=f"user:{user.id}",
         ip=client_ip(request),
+        details={"username": user.username},
     )
     db.commit()
     return done(request, user)
@@ -271,6 +280,7 @@ def revoke_sessions(
         action="user.sessions_revoke",
         target=f"user:{user.id}",
         ip=client_ip(request),
+        details={"username": user.username},
     )
     db.commit()
     return done(request, user)

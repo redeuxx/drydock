@@ -283,6 +283,8 @@ def any_users(state) -> bool:
 
 
 # ERROR HANDLERS
+# Those that render a page are plain functions, so they run on a worker thread: the header's
+# bell reads the database, which would block the event loop.
 
 
 def current_auth(request: Request) -> Auth | None:
@@ -299,7 +301,7 @@ async def login_required(request: Request, _exc: LoginRequired) -> Response:
     return response
 
 
-async def recent_auth_required(request: Request, exc: RecentAuthRequired) -> Response:
+def recent_auth_required(request: Request, exc: RecentAuthRequired) -> Response:
     # Return to the page the form was on; the user resubmits after re-entering the password.
     return render(
         request,
@@ -312,7 +314,7 @@ async def recent_auth_required(request: Request, exc: RecentAuthRequired) -> Res
     )
 
 
-async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
+def http_error(request: Request, exc: StarletteHTTPException) -> Response:
     message = exc.detail if isinstance(exc.detail, str) else "Request failed."
     response = render(
         request, "error.html", exc.status_code, auth=current_auth(request), message=message
@@ -322,9 +324,17 @@ async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
     return response
 
 
-async def validation_error(request: Request, _exc: RequestValidationError) -> Response:
+def validation_error(request: Request, _exc: RequestValidationError) -> Response:
     message = "The submitted data is invalid."
     return render(request, "error.html", 422, auth=current_auth(request), message=message)
+
+
+def number_too_large(request: Request, exc: OverflowError) -> Response:
+    """An ID in the URL past SQLite's 64-bit integers: no such row. Logged with its
+    traceback, since any other overflow ends here too."""
+    route = getattr(request.scope.get("route"), "path", "?")
+    log.error("%s %s: number out of range", request.method, route, exc_info=exc)
+    return http_error(request, StarletteHTTPException(status_code=404))
 
 
 # APP FACTORY
@@ -354,6 +364,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.add_exception_handler(RecentAuthRequired, recent_auth_required)
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_exception_handler(OverflowError, number_too_large)
     routers = (
         auth,
         account,

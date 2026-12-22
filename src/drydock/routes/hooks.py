@@ -28,7 +28,7 @@ from drydock.jobs.dispatcher import binds
 from drydock.models import Hook, Host, Job, utcnow
 from drydock.routes.auth import FormStr, client_ip
 from drydock.routes.jobs import PHASES, as_id, hook_ids
-from drydock.security.rbac import Role, require_recent_auth, require_role
+from drydock.security.rbac import Role, has_recent_auth, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.templating import render, see_other
 
@@ -197,6 +197,9 @@ def list_hooks(request: Request, auth: Admin, db: Session = Depends(get_db)) -> 
 
 @router.get("/new")
 def new_hook_form(request: Request, auth: Superadmin, db: Session = Depends(get_db)) -> Response:
+    # Ask for the password before the form is filled in, not after (the POST would discard it).
+    if not has_recent_auth(auth):
+        return see_other(request, "/reauth?next=/hooks/new")
     return render(
         request, "hooks/new.html", auth=auth, form=HookForm(), errors=[], hosts=hosts_list(db)
     )

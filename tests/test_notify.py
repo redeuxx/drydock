@@ -287,6 +287,29 @@ async def test_a_partial_destination_is_refused_not_ignored(admin: Browser) -> N
     assert admin.sql("SELECT url_enc FROM notification_targets")[0][0] == stored
 
 
+async def test_changing_only_the_smtp_security_is_refused_not_ignored(admin: Browser) -> None:
+    target_id = await new_target(
+        admin,
+        kind="email",
+        smtp_host="smtp.example.com",
+        smtp_security="none",
+        smtp_from="me@example.com",
+        smtp_to="you@example.com",
+    )
+    stored = admin.sql("SELECT url_enc FROM notification_targets")[0][0]
+    path = f"/notifications/{target_id}"
+    page = (await admin.get(path)).text
+    choices = page.split('name="smtp_security"')[1].split("</select>")[0]
+    assert '<option value="">Keep the stored setting' in choices and "selected" not in choices
+    response = await admin.post(path, form(kind="email", smtp_security="starttls"))
+    assert response.status_code == 422 and "SMTP server" in response.text
+    assert '<option value="starttls" selected>' in response.text  # the choice is kept
+    # As the untouched edit form sends it: the destination is kept.
+    response = await admin.post(path, form(name="ops-2", kind="email", smtp_security=""))
+    assert response.status_code == 303, response.text
+    assert admin.sql("SELECT name, url_enc FROM notification_targets") == [("ops-2", stored)]
+
+
 async def test_friendly_kinds_through_the_form(admin: Browser) -> None:
     for fields in (
         {

@@ -19,7 +19,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -33,7 +33,7 @@ from drydock.hosts import ssh
 from drydock.models import Backup, Job, StorageTarget
 from drydock.routes.auth import FormStr, client_ip
 from drydock.routes.hosts import scan_now
-from drydock.security.rbac import Role, require_recent_auth, require_role
+from drydock.security.rbac import Role, has_recent_auth, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.storage import certs, gdrive_oauth, options
 from drydock.storage.base import StorageError
@@ -128,6 +128,10 @@ def help_texts(request: Request) -> dict[str, dict[str, str]]:
     disables remote forms; while rclone is down they render without help."""
     state = request.app.state
     if getattr(state, "storage_help", None) is None:
+        # rclone can take a minute to answer, and every transaction holds the write lock.
+        db: Session | None = getattr(request.state, "db", None)
+        if db is not None and not (db.new or db.dirty or db.deleted):
+            db.commit()
         try:
             state.storage_help = options.help_texts(state.rclone.call("config/providers"))
         except RcloneUnavailable, RcloneError:
@@ -278,6 +282,9 @@ def new_storage_form(
         return new_page(request, auth, kind, form=StorageForm(path=str(roots[0]) if roots else ""))
     if auth.user.role < Role.superadmin:
         raise HTTPException(status_code=403, detail="Only a superadmin can add remote storage.")
+    # Ask for the password before the form is filled in, not after (the POST would discard it).
+    if not has_recent_auth(auth):
+        return see_other(request, "/reauth?" + urlencode({"next": f"/storage/new?type={kind}"}))
     backend = options.BACKENDS[kind]
     values = {o.name: o.default for o in backend.options if not o.secret} | {"folder": ""}
     return new_page(request, auth, kind, form=RemoteForm(values=values))

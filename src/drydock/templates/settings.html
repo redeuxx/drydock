@@ -3,12 +3,14 @@
 {% from "_interval.html" import scan_interval %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-2xl font-semibold">Settings</h1>
+<h1 class="mb-1 text-2xl font-semibold"{% if saved %} data-focus-result aria-describedby="settings-saved"{% endif %}>Settings</h1>
 <p class="mb-4 opacity-70">These apply to all of drydock, for every user; any admin can change them, and each change is in the audit log. Your own password, preferences and sessions are under <a class="link" href="/account">Account</a>.</p>
-{# The outcome of a save floats in the corner (frontend/app.ts dismisses it). #}
+{# The outcome of a save floats in the corner (frontend/app.ts dismisses it).
+   After a save focus goes to the heading, which the toast describes: focus in the toast
+   would keep it open. #}
 {% if saved %}
 <div class="toast toast-end z-50" data-toast="auto">
-  <div role="status" class="alert alert-success" data-focus-result><span>Settings saved.</span></div>
+  <div role="status" class="alert alert-success"><span id="settings-saved">Settings saved.</span></div>
 </div>
 {% elif errors %}
 <div class="toast toast-end z-50" data-toast>

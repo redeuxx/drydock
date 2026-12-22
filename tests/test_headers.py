@@ -1,9 +1,11 @@
 import re
+import threading
 from pathlib import Path
 
 import pytest
 
 import drydock
+from drydock import templating
 from tests.conftest import Browser, add_user, make_settings, running
 
 pytestmark = pytest.mark.anyio
@@ -189,6 +191,37 @@ async def test_drydock_wide_pages_are_in_the_admin_menu(admin: Browser) -> None:
     nav, user = menus((await admin.get("/")).text)
     assert ">Admin<" not in nav and 'href="/account"' in user
     assert not any(p in nav + user for p in (*admin_pages, 'href="/users"'))
+
+
+async def test_error_pages_read_the_database_off_the_event_loop(
+    admin: Browser, monkeypatch
+) -> None:
+    threads: list[int] = []
+    bell = templating.bell
+
+    def spy(*args, **kwargs):
+        threads.append(threading.get_ident())
+        return bell(*args, **kwargs)
+
+    monkeypatch.setattr(templating, "bell", spy)
+    token = await admin.csrf_token()
+    admin.sql("UPDATE sessions SET reauth_at = NULL")
+    threads.clear()
+    assert (await admin.get("/users/999")).status_code == 404
+    assert (await admin.get("/users/x")).status_code == 422
+    refused = await admin.post("/users/1/delete", {"csrf_token": token})
+    assert refused.status_code == 403
+    assert len(threads) == 3 and threading.get_ident() not in threads
+
+
+async def test_an_id_past_64_bits_is_not_found_and_logged(admin: Browser, caplog) -> None:
+    response = await admin.get(f"/users/{2**63}")
+    assert response.status_code == 404 and "Log out" in response.text
+    logged = [r for r in caplog.records if "number out of range" in r.message]
+    assert len(logged) == 1 and logged[0].exc_info and "/users/{user_id}" in logged[0].message
+    # The failed request let go of the write lock.
+    admin.sql("UPDATE users SET disabled = 0")
+    assert (await admin.get("/users/1")).status_code == 200
 
 
 async def test_error_pages_keep_the_logged_in_header(admin: Browser) -> None:

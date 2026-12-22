@@ -83,7 +83,7 @@ class Row:
                 raise CronError(scheduler.CRON_FIELDS)
             return line
         if self.repeat == "monthly":
-            if not (self.dom.isdigit() and int(self.dom) in MONTH_DAYS):
+            if not (self.dom.isascii() and self.dom.isdigit() and int(self.dom) in MONTH_DAYS):
                 raise CronError("Choose a day of the month from 1 to 28.")
             hour, minute = self.clock()
             return f"{minute} {hour} {int(self.dom)} * *"
@@ -96,9 +96,9 @@ class Row:
         if self.repeat == "days":
             hour, minute = self.clock()
             return f"{minute} {hour} * * {dow}"
-        if not (self.every.isdigit() and int(self.every) in EVERY_HOURS):
+        if not (self.every.isascii() and self.every.isdigit() and int(self.every) in EVERY_HOURS):
             raise CronError("Choose every 1, 2, 3, 4, 6, 8 or 12 hours.")
-        if not (self.minute.isdigit() and int(self.minute) <= 59):
+        if not (self.minute.isascii() and self.minute.isdigit() and int(self.minute) <= 59):
             raise CronError("Enter the minute past the hour, from 0 to 59.")
         every = int(self.every)
         return f"{int(self.minute)} {'*' if every == 1 else f'*/{every}'} * * {dow}"

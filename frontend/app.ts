@@ -15,13 +15,16 @@ function clientErrorBox(): HTMLElement | null {
   return document.getElementById("client-error");
 }
 
-function showClientError(message: string): void {
+// askPassword adds a link to the password form, in a new tab so this page keeps what was typed.
+function showClientError(message: string, askPassword = false): void {
   const box = clientErrorBox();
   const text = box?.querySelector<HTMLElement>("[data-message]");
   if (!box || !text) {
     return;
   }
   text.textContent = message; // never innerHTML: the message may echo server text
+  const link = box.querySelector<HTMLElement>("[data-reauth]");
+  if (link) link.hidden = !askPassword;
   box.hidden = false;
 }
 
@@ -52,7 +55,8 @@ function regionFailed(region: HTMLElement, message: string): void {
 // A field such as the SFTP host key (data-field-region) can fill itself from the server
 // (hx-select picks it from the whole page). A 422 page holds the field with its error; any
 // other error page does not, and swapping it would delete the field, so it is shown in the
-// client error box instead. After a swap, focus moves to the field's result.
+// client error box instead. When that page is the password form (reauth.html), the box links
+// to it. After a swap, focus moves to the field's result.
 
 function isFieldRegion(target: unknown): target is HTMLElement {
   return target instanceof HTMLElement && target.hasAttribute("data-field-region");
@@ -79,6 +83,20 @@ let followLog = true;
 let followed: HTMLElement | null = null; // the log a poller's swap appends to
 let pollErrorShown = false;
 
+// A poll's swap would take the focus of someone using the keyboard in the region, so it
+// waits until they have been still this long. Only :focus-visible counts, which a click on
+// a button, link, or checkbox does not give.
+const KEYBOARD_IDLE_MS = 60_000;
+let lastKeyboardUse = 0;
+
+for (const type of ["keydown", "focusin"]) {
+  document.addEventListener(type, () => (lastKeyboardUse = Date.now()), true);
+}
+
+function keyboardIn(region: Element): boolean {
+  return Date.now() - lastKeyboardUse < KEYBOARD_IDLE_MS && region.querySelector(":focus-visible") !== null;
+}
+
 function isLogPoller(element: unknown): boolean {
   return element instanceof Element && (element.id === POLLER_ID || element.hasAttribute("data-log-poller"));
 }
@@ -103,9 +121,13 @@ document.addEventListener("htmx:config:request", (event) => {
   const ctx = event.detail.ctx;
   if (!isPoller(ctx.sourceElement)) return;
   // Nobody is looking, a dialog or an "about" note in the region is open (the swap would
-  // close it), or the reader paused the log: skip this turn, the next tick polls.
-  const paused = ctx.sourceElement.closest("[data-paused]") !== null;
-  if (document.hidden || paused || ctx.sourceElement.querySelector("dialog[open], [popover]:popover-open")) {
+  // close it), an action in the region is running (the swap would drop its busy button and
+  // note), the keyboard is in it, or the reader paused the log: skip this turn, the next
+  // tick polls. The poller's own htmx-request class is on the region, not in it.
+  const region = ctx.sourceElement;
+  const paused = region.closest("[data-paused]") !== null;
+  const inUse = region.querySelector("dialog[open], [popover]:popover-open, .htmx-request") !== null;
+  if (document.hidden || paused || inUse || keyboardIn(region)) {
     event.preventDefault();
     return;
   }
@@ -170,7 +192,11 @@ document.addEventListener("htmx:response:error", (event) => {
   }
   if (isFieldRegion(ctx.target) && status !== 422) {
     ctx.swap = "none";
-    showClientError(`The request failed (HTTP ${status}). Reload the page and try again.`);
+    if (status === 403 && ctx.text?.includes('action="/reauth"')) {
+      showClientError("Drydock needs your password again before it does this. Confirm it, then try again here.", true);
+    } else {
+      showClientError(`The request failed (HTTP ${status}). Reload the page and try again.`);
+    }
     return;
   }
   const contentType = ctx.response?.headers.get("content-type") ?? "";
@@ -269,11 +295,14 @@ function navGroups(): HTMLDetailsElement[] {
   return [...document.querySelectorAll<HTMLDetailsElement>("details[data-nav-group]")];
 }
 
-try {
-  const closed = (localStorage.getItem(NAV_KEY) ?? "").split(",");
-  for (const group of navGroups()) group.open = !closed.includes(group.dataset.navGroup ?? "");
-} catch {
-  // storage blocked
+function restoreNavGroups(): void {
+  try {
+    const closed = localStorage.getItem(NAV_KEY)?.split(",");
+    if (!closed) return; // never folded
+    for (const group of navGroups()) group.open = !closed.includes(group.dataset.navGroup ?? "");
+  } catch {
+    // storage blocked
+  }
 }
 
 // toggle does not bubble: listen in the capture phase.
@@ -447,14 +476,16 @@ document.addEventListener("change", (event) => {
   }
 });
 
-try {
-  const saved = localStorage.getItem(HOST_KEY);
-  for (const path of ["/containers", "/stacks", "/images", "/logs"]) {
-    const link = document.querySelector<HTMLAnchorElement>(`nav a[href="${path}"]`);
-    if (saved && link) link.href = `${path}?host=${encodeURIComponent(saved)}`;
+function restoreHostLinks(): void {
+  try {
+    const saved = localStorage.getItem(HOST_KEY);
+    for (const path of ["/containers", "/stacks", "/images", "/logs"]) {
+      const link = document.querySelector<HTMLAnchorElement>(`nav a[href="${path}"]`);
+      if (saved && link) link.href = `${path}?host=${encodeURIComponent(saved)}`;
+    }
+  } catch {
+    // storage blocked
   }
-} catch {
-  // storage blocked
 }
 
 // THE LOGS PAGE
@@ -646,16 +677,29 @@ document.addEventListener(
   true,
 );
 
-showFavourites();
-restoreList();
+// WHAT THIS BROWSER REMEMBERS
+//
+// Applied at load and to each new #main, or to the whole <body>, which htmx swaps on Back
+// and Forward. Before the settle, not after the swap: a <details> that arrives open fires
+// toggle in between, and the listeners above would save that as the reader's choice.
+
+function restoreChoices(): void {
+  restoreNavGroups();
+  restoreHostLinks();
+  showFavourites();
+  restoreList();
+}
+
+restoreChoices();
+document.addEventListener("htmx:before:settle", (event) => {
+  const target = event.target;
+  if (target === document.body || (target instanceof HTMLElement && target.id === "main")) restoreChoices();
+});
+
 armToasts();
 document.addEventListener("htmx:after:swap", (event) => {
   const target = event.detail.ctx?.target;
-  if (target instanceof HTMLElement && target.id === "main") {
-    showFavourites();
-    restoreList();
-    armToasts();
-  }
+  if (target instanceof HTMLElement && target.id === "main") armToasts();
 });
 
 

@@ -301,6 +301,22 @@ async def test_remote_storage_is_changed_by_superadmins_with_recent_auth(admin: 
     assert deleted == [("success",), ("success",)]  # the local one, then the remote one
 
 
+@pytest.mark.parametrize(("path", "kind"), [("host-key", "sftp"), ("certificate", "webdav")])
+async def test_a_fetch_refused_for_the_password_answers_with_its_form(
+    admin: Browser, path: str, kind: str
+) -> None:
+    """frontend/app.ts tells this 403 from the others by the form's action."""
+    await add_user(admin, "plain-admin", "admin")
+    await admin.login("plain-admin")
+    refused = await admin.post(f"/storage/{path}", form(kind))
+    assert refused.status_code == 403 and 'action="/reauth"' not in refused.text
+    await admin.login("admin")
+    admin.sql("UPDATE sessions SET reauth_at = NULL")
+    refused = await admin.post(f"/storage/{path}", form(kind))
+    assert refused.status_code == 403 and 'action="/reauth"' in refused.text
+    assert "data-reauth hidden" in (await admin.get("/storage")).text
+
+
 # GOOGLE DRIVE BEFORE CONNECTING
 
 

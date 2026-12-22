@@ -5,7 +5,8 @@
 {# One host's containers, or every enabled host's, from the status collector's cache
    (routes/containers.py), a page at a time. The
    region polls itself every 10 s with the toolbar's fields (data-poller, frontend/app.ts,
-   which skips a poll while a dialog is open or a row is selected). Each row's name is a
+   which skips a poll while a dialog is open, the keyboard is in it, or an action runs).
+   Each row's name is a
    button stretched over the row that opens its dialog, as on the audit log; links and
    controls in a row sit above it. Operators get a checkbox and actions per row; the
    actions all submit #container-actions, and stop and restart ask first.

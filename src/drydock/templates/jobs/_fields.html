@@ -34,6 +34,7 @@
     </select>
     <input id="{{ prefix }}-target" class="input min-w-0 flex-1 font-mono" name="target" value="{{ form.target }}" list="target-choices" autocomplete="off" required maxlength="128" aria-label="First container or Compose project" aria-describedby="{{ prefix }}-target-hint {{ prefix }}-target-list">
   </div>
+  {% if prefix == "edit" %}<p class="label block whitespace-normal">Changing the first target keeps this job's archives together: retention then deletes the earlier target's archives as new ones are stored. To keep them, add another target instead.</p>{% endif %}
   <input type="hidden" name="extra_targets_sent" value="1">
   {% set rows = form.extra + [("container", "")] * (blank_rows if blank_rows is defined else 0) %}
   {% for kind, name in rows %}
@@ -71,7 +72,7 @@
   <span class="fieldset-legend">Skip mounts</span>
   <input type="hidden" name="skip_mounts_sent" value="1">
   <p class="label block whitespace-normal">Tick a volume or bind mount whose data can be rebuilt, such as a cache, to leave it out of every backup. The container still mounts it, and a restore creates it empty, with its recorded owner, if it is missing.</p>
-  <div id="{{ prefix }}-mount-list" aria-live="polite" hx-get="/jobs/mount-options" hx-trigger="change from:#{{ prefix }}-targets" hx-include="#{{ prefix }}-host, #{{ prefix }}-targets, #{{ prefix }}-mount-list" hx-target="this" hx-select="#mount-options" hx-swap="innerHTML ignoreTitle:true" hx-nonce="{{ csp_nonce }}">
+  <div id="{{ prefix }}-mount-list" aria-live="polite" hx-get="/jobs/mount-options" hx-trigger="change from:#{{ prefix }}-targets, change from:#{{ prefix }}-host" hx-include="#{{ prefix }}-host, #{{ prefix }}-targets, #{{ prefix }}-mount-list" hx-target="this" hx-select="#mount-options" hx-swap="innerHTML ignoreTitle:true" hx-nonce="{{ csp_nonce }}">
     {% for key in form.skip_mounts %}
     <label class="label gap-2 whitespace-normal">
       <input type="checkbox" class="checkbox checkbox-sm" name="skip_mounts" value="{{ key }}" checked>

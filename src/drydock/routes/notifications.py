@@ -24,7 +24,7 @@ from drydock import audit, notify
 from drydock.db import get_db
 from drydock.models import Host, Installation, Job, JobNotification, NotificationTarget
 from drydock.routes.auth import client_ip
-from drydock.security.rbac import Role, require_recent_auth, require_role
+from drydock.security.rbac import Role, has_recent_auth, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.templating import render, see_other
 
@@ -44,7 +44,15 @@ KIND_LABELS = {
 # Each kind's destination fields: any of them filled on edit replaces the destination.
 DESTINATION = {
     "webhook": ("webhook_url",),
-    "email": ("smtp_host", "smtp_port", "smtp_user", "smtp_password", "smtp_from", "smtp_to"),
+    "email": (
+        "smtp_host",
+        "smtp_port",
+        "smtp_security",
+        "smtp_user",
+        "smtp_password",
+        "smtp_from",
+        "smtp_to",
+    ),
     "ntfy": ("ntfy_server", "ntfy_topic", "ntfy_token"),
     "gotify": ("gotify_server", "gotify_token"),
     "url": ("raw_url",),
@@ -178,7 +186,9 @@ def edit_page(
     status_code: int = 200,
     **context: Any,
 ) -> Response:
-    context.setdefault("form", TargetForm(target.name, target.kind, target.enabled))
+    context.setdefault(
+        "form", TargetForm(target.name, target.kind, target.enabled, smtp_security="")
+    )
     context.setdefault("errors", [])
     context.setdefault("test", None)
     return render(
@@ -205,6 +215,9 @@ def list_targets(request: Request, auth: Admin, db: Session = Depends(get_db)) -
 
 @router.get("/new")
 def new_target_form(request: Request, auth: Superadmin) -> Response:
+    # Ask for the password before the form is filled in, not after (the POST would discard it).
+    if not has_recent_auth(auth):
+        return see_other(request, "/reauth?next=/notifications/new")
     return render(
         request,
         "notifications/new.html",

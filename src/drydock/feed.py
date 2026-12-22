@@ -119,8 +119,6 @@ class JobRun:
 
     @property
     def link(self) -> str:
-        if self.first.kind == "restore":
-            return f"/restore/runs/{self.first.id}"
         return f"/runs/{self.worst.id}"
 
 

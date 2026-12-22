@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -44,7 +45,7 @@ async def test_role_change_requires_recent_auth(admin: Browser) -> None:
     assert admin.sql("SELECT role FROM users WHERE id = ?", (bob,)) == [(30,)]
     actor, target, outcome, details = last_audit(admin, "user.role")
     assert (actor, target, outcome) == ("admin", f"user:{bob}", "success")
-    assert json.loads(details) == {"from": "viewer", "to": "admin"}
+    assert json.loads(details) == {"username": "bob", "from": "viewer", "to": "admin"}
 
 
 async def test_user_creation_requires_recent_auth(admin: Browser) -> None:
@@ -130,6 +131,27 @@ async def test_reauth_before_a_form_does_not_claim_an_action_was_skipped(admin: 
     assert UNFINISHED not in page.text
 
 
+@pytest.mark.parametrize(
+    "path", ["/users/new", "/hooks/new", "/notifications/new", "/storage/new?type=sftp"]
+)
+async def test_forms_that_need_the_password_ask_before_they_are_filled(
+    admin: Browser, path: str
+) -> None:
+    expire_reauth(admin)
+    asked = await admin.get(path)
+    assert asked.status_code == 303
+    location = urlsplit(asked.headers["location"])
+    assert location.path == "/reauth" and parse_qs(location.query) == {"next": [path]}
+    done = await admin.post("/reauth", {"password": PASSWORD, "next": path})
+    assert done.headers["location"] == path
+    assert (await admin.get(path)).status_code == 200
+
+
+async def test_local_storage_is_added_without_the_password(admin: Browser) -> None:
+    expire_reauth(admin)
+    assert (await admin.get("/storage/new")).status_code == 200
+
+
 async def test_last_superadmin_is_protected(admin: Browser) -> None:
     for path, data in (
         ("/users/1/role", {"role": "admin"}),
@@ -180,6 +202,22 @@ async def test_role_change_disable_and_reset_revoke_sessions(admin: Browser) -> 
         "user.password_reset",
         "user.sessions_revoke",
     } <= actions
+
+
+async def test_user_audit_events_name_the_user(admin: Browser) -> None:
+    """An ID can be used again after a delete, so the target alone does not say who it was."""
+    bob = await add_user(admin, "bob", "viewer")
+    for path, data, action in (
+        ("disabled", {"disabled": "1"}, "user.disable"),
+        ("disabled", {"disabled": "0"}, "user.enable"),
+        ("password", {"password": "another long password"}, "user.password_reset"),
+        ("sessions/revoke", {}, "user.sessions_revoke"),
+    ):
+        assert (await admin.post(f"/users/{bob}/{path}", data)).status_code == 303, path
+        assert json.loads(last_audit(admin, action)[3]) == {"username": "bob"}, action
+    assert (await admin.post("/users/1/role", {"role": "viewer"})).status_code == 409
+    denied = json.loads(last_audit(admin, "user.role")[3])
+    assert denied == {"username": "admin", "reason": "last superadmin"}
 
 
 async def test_delete_user(admin: Browser) -> None:

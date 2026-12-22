@@ -33,7 +33,9 @@
     {{ text(prefix, "smtp_port", "Port", form.smtp_port, maxlength=5, placeholder="587") }}
     <div>
       <label class="label text-sm" for="{{ prefix }}-smtp_security">Security</label>
+      {# The stored setting is not shown either, so an edit starts on the empty choice. #}
       <select id="{{ prefix }}-smtp_security" class="select w-full" name="smtp_security">
+        {% if editing %}<option value="">Keep the stored setting</option>{% endif %}
         {% for value, label in (("starttls", "STARTTLS (port 587)"), ("ssl", "TLS (port 465)"), ("none", "None (plain text)")) %}
         <option value="{{ value }}"{% if form.smtp_security == value %} selected{% endif %}>{{ label }}</option>
         {% endfor %}

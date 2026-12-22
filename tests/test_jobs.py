@@ -5,7 +5,9 @@ The backup itself is replaced by a stand-in that waits for its cancel event; the
 against real daemons are in test_runs_docker.py.
 """
 
+import asyncio
 import json
+import re
 import threading
 import time
 import uuid
@@ -856,6 +858,55 @@ async def test_a_jobs_targets_run_one_after_another(admin: Browser, fake_docker:
         assert run_status(admin, run_id) == "cancelled"
 
 
+async def test_a_cancelled_caller_leaves_no_run_without_a_task(
+    admin: Browser, fake_docker: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An update cancelled while its backup first is created: the run's row is written all
+    the same, so its task starts too and the job is not stuck behind a queued run."""
+    job_id = await add_job(admin)
+    dispatcher = admin.app.state.dispatcher
+    creating, release = threading.Event(), threading.Event()
+    create_runs = dispatcher._create_runs
+
+    def held(*args) -> list[int]:
+        creating.set()
+        assert release.wait(10)
+        return create_runs(*args)
+
+    monkeypatch.setattr(dispatcher, "_create_runs", held)
+    caller = asyncio.create_task(dispatcher.submit(job_id, "the update of web"))
+    await wait_until(creating.is_set, 5, "the runs are being created")
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    with pytest.raises(DispatchError, match="already has a run"):
+        await dispatcher.submit(job_id, "admin")
+    release.set()
+    running_now = "SELECT id FROM runs WHERE status = 'running'"
+    await wait_until(lambda: admin.sql(running_now), 5, "the run starts")
+    ((run_id,),) = admin.sql(running_now)
+    assert dispatcher.cancel(run_id)
+    await dispatcher.wait(run_id)
+    assert run_status(admin, run_id) == "cancelled"
+
+
+async def test_cancelling_a_wait_ends_it_and_leaves_the_run_be(
+    admin: Browser, fake_docker: dict
+) -> None:
+    run_id = await start_run(admin, await add_job(admin))
+    dispatcher = admin.app.state.dispatcher
+    await wait_until(lambda: run_status(admin, run_id) == "running", 5, "run starts")
+    waiter = asyncio.create_task(dispatcher.wait(run_id))
+    await anyio.sleep(0.05)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    assert run_status(admin, run_id) == "running"
+    dispatcher.cancel(run_id)
+    await dispatcher.wait(run_id)
+    assert run_status(admin, run_id) == "cancelled"
+
+
 def resuming_backup(self, plan, handle, targets, cancel, run_log) -> None:
     """A copy-first backup: its containers run again at once, then it uploads until
     cancelled."""
@@ -1062,6 +1113,28 @@ async def test_viewers_see_backups_but_not_restores_or_alerts(admin: Browser) ->
     await admin.login("watcher")
     feed = (await admin.get("/feed")).text
     assert "Restore #" not in feed and "Host key mismatch" not in feed
+
+
+async def test_a_finished_restore_in_the_bell_links_to_its_run(admin: Browser) -> None:
+    admin.sql(
+        "INSERT INTO runs (kind, status, stopped_containers_json, created_at, finished_at)"
+        " VALUES ('restore', 'done', '[]', datetime('now'), datetime('now'))"
+    )
+    ((run_id,),) = admin.sql("SELECT id FROM runs")
+    links = re.findall(r'href="([^"]+)">Restore #', (await admin.get("/feed")).text)
+    assert links == [f"/runs/{run_id}"]
+    assert (await admin.get(links[0])).status_code == 200
+
+
+async def test_the_feed_links_notification_targets_only_for_admins(admin: Browser) -> None:
+    link = '<a class="link" href="/notifications">'
+    assert link in (await admin.get("/feed")).text
+    for role in ("viewer", "operator", "admin"):
+        await add_user(admin, f"a-{role}", role)
+        await admin.login(f"a-{role}")
+        page = (await admin.get("/feed")).text
+        assert "Notification targets" in page and (link in page) == (role == "admin"), role
+        await admin.login("admin")  # the superadmin, so the next add_user works
 
 
 async def test_the_about_page_names_the_version_and_the_stack(admin: Browser) -> None:
