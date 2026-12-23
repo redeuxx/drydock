@@ -9,6 +9,7 @@ import socketserver
 import stat
 import textwrap
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
@@ -42,13 +43,20 @@ class FakeDaemon:
 
     def __init__(self, path: Path, version: dict) -> None:
         self.paths: list[str] = []
+        self.connections = 0
         daemon = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
+            def setup(self) -> None:
+                daemon.connections += 1
+                super().setup()
+
             def do_GET(self) -> None:
                 daemon.paths.append(self.path)
+                # Without telling: the reply has no Connection header.
+                self.close_connection = "hangup" in self.path
                 if self.path.endswith("/version"):
                     self.reply(200, json.dumps(version).encode(), "application/json")
                 elif self.path.endswith("/_ping"):
@@ -164,6 +172,32 @@ def test_clients_ignore_proxy_environment(tmp_path: Path, monkeypatch) -> None:
         docker_client.open_client(daemon.url) as handle,
     ):
         assert handle.client.api.trust_env is False
+
+
+def test_requests_share_one_connection_but_a_started_exec_does_not(tmp_path: Path) -> None:
+    """Each connection costs a round trip through an SSH tunnel; an exec's is taken over
+    for its output, so nothing else may be sent on it."""
+    with (
+        FakeDaemon(tmp_path / "d.sock", version("1.56")).serving() as daemon,
+        docker_client.open_client(daemon.url) as handle,
+    ):
+        before = daemon.connections
+        for cid in ("one", "two", "three"):
+            with pytest.raises(docker.errors.NotFound):
+                handle.client.api.inspect_container(cid)
+        assert daemon.connections == before + 1
+        # One the daemon closed is replaced, also for a request to another URL.
+        for cid in ("hangup", "four"):
+            with pytest.raises(docker.errors.NotFound):
+                handle.client.api.inspect_container(cid)
+            time.sleep(0.1)  # for the close to arrive
+        assert daemon.connections == before + 2
+        adapter = handle.client.api.get_adapter("http+docker://localhost/v1.56/info")
+        base = "http+docker://localhost/v1.56"
+        shared = adapter.get_connection(f"{base}/info")
+        assert adapter.get_connection(f"{base}/exec/abc/json") is shared
+        assert adapter.get_connection(f"{base}/exec/abc/start") is not shared
+        assert adapter.timeout == docker_client.DEFAULT_TIMEOUT
 
 
 # STATIC CHECKS

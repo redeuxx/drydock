@@ -19,6 +19,7 @@ import anyio.to_thread
 import docker
 import docker.errors
 import requests
+from docker.transport import UnixHTTPAdapter
 
 MIN_API_VERSION = "1.44"
 MAX_API_VERSION = "1.56"
@@ -26,6 +27,7 @@ ALLOWED_SCHEMES = ("unix", "tcp", "http", "https")
 VERSION_TIMEOUT = 10
 DEFAULT_TIMEOUT = 60
 API_VERSION_RE = re.compile(r"(\d{1,3})\.(\d{1,3})")
+EXEC_START_RE = re.compile(r"/exec/[^/]+/start$")
 
 
 class DockerUnavailable(Exception):
@@ -76,6 +78,25 @@ def check_url(base_url: str) -> str:
     return base_url
 
 
+class OnePoolAdapter(UnixHTTPAdapter):
+    """docker-py keeps a connection pool per request URL on a unix socket, so nearly every
+    call opens a connection of its own; through an SSH tunnel that is a round trip each.
+    All URLs lead to the same socket, so they share one pool here. Starting an exec takes
+    its connection over for the command's output, so those stay apart."""
+
+    def get_connection(self, url, proxies=None):
+        shared = url if EXEC_START_RE.search(url) else "http+docker://localhost"
+        return super().get_connection(shared, proxies)
+
+
+def share_connections(api: docker.APIClient, timeout: float) -> None:
+    """Gives a client of a unix socket the adapter above; any other is left as it is."""
+    adapter = api.adapters.get("http+docker://")
+    if isinstance(adapter, UnixHTTPAdapter):
+        api.mount("http+docker://", OnePoolAdapter(adapter.socket_path, timeout))
+        adapter.close()
+
+
 @dataclass
 class DockerHandle:
     client: docker.DockerClient
@@ -120,6 +141,7 @@ def open_client(base_url: str, timeout: float = DEFAULT_TIMEOUT) -> DockerHandle
     api_version = negotiate(info)
     client = docker.DockerClient(base_url=base_url, version=api_version, timeout=timeout)
     client.api.trust_env = False
+    share_connections(client.api, timeout)
     return DockerHandle(
         client=client,
         api_version=api_version,
