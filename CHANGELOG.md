@@ -22,6 +22,10 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - Lists that refresh by themselves wait while you use the keyboard in them or an action runs. Going back keeps favourites and folded menus, and the "Settings saved" note goes away.
 - An IPv6 address works in `DRYDOCK_BASE_URL`.
 
+### Improvements
+- Everything drydock does on an SSH host behind a slow link takes fewer round trips, and the live status reads several containers at once, so the page answers sooner after a start, stop, or restart.
+- Images due for a security scan are scanned together again, instead of in more and more separate passes a day, each with its own database update.
+
 ## 0.5.0 (2026-12-21)
 
 **Upgrading:** this version adds a table of image scans, a scan interval, and a notification target for alerts to the installation table, so copy the `drydock-data` volume first ([Upgrading](docs/operations.md#upgrading)). Drydock now scans the images your containers use once a day: it downloads about 7 GB of vulnerability databases into the data volume and needs internet access for them. With less than 9 GiB free there, it skips the download. To scan only when asked, change **Admin > Settings > Scan images for vulnerabilities** ([Security scans](docs/security-scans.md)).
