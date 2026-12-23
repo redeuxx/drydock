@@ -372,6 +372,42 @@ async def test_due_images_follow_the_interval_and_none_without_one(
     assert apis["one"].exported == [IMAGE_A], "older than the interval"
 
 
+async def test_images_scanned_at_different_times_come_back_into_one_pass(
+    admin: Browser, monkeypatch, tmp_path: Path
+) -> None:
+    """Two hosts' copies of an image, scanned hours apart: once one is due the other goes
+    along, so the image is exported once. One scanned recently waits for its own turn."""
+    one, two = add_host(admin, "one"), add_host(admin, "two")
+    web = {"Names": ["/web"], "ImageID": IMAGE_A, "Image": "nginx:1"}
+    apis = {"one": FakeApi([web]), "two": FakeApi([web, {"Names": ["/db"], "ImageID": IMAGE_B}])}
+    scanner = scanner_for(admin, monkeypatch, fake_tools(tmp_path), apis)
+    scanner._pass(set())
+
+    def aged(host_id: int, image: str, hours: int) -> None:
+        at = (datetime.now(UTC) - timedelta(hours=hours)).replace(tzinfo=None).isoformat(" ")
+        admin.sql(
+            "UPDATE image_scans SET scanned_at = ? WHERE host_id = ? AND image_id = ?",
+            (at, host_id, image),
+        )
+
+    def exported() -> list[str]:
+        for api in apis.values():
+            api.exported.clear()
+        scanner._pass(set())
+        return apis["one"].exported + apis["two"].exported
+
+    admin.sql("UPDATE installation SET security_scan_hours = 24")
+    for host_id, image in ((one, IMAGE_A), (two, IMAGE_A), (two, IMAGE_B)):
+        aged(host_id, image, 13)
+    assert exported() == [], "past half the interval, but none is due"
+    aged(one, IMAGE_A, 25)
+    aged(two, IMAGE_B, 11)
+    assert exported() == [IMAGE_A], "one export for both copies; the recent image waits"
+    now = datetime.now(UTC)
+    ages = {key: now - row.scanned_at for key, row in stored(admin).items()}
+    assert ages[(two, IMAGE_A)] < timedelta(minutes=5) < ages[(two, IMAGE_B)]
+
+
 async def test_a_failing_scanner_is_told_without_its_output(
     admin: Browser, monkeypatch, tmp_path: Path
 ) -> None:

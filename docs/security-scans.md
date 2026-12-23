@@ -13,7 +13,7 @@ Images are scanned one at a time. A host with many large images takes a while, a
 
 ## How often
 
-**Admin > Settings > Scan images for vulnerabilities**: every 6 or 12 hours, every day (the default), every 3 days, every week, or only when asked. An image is due when it was never scanned or its last scan is older than the interval. The first scan after drydock starts waits 10 minutes, and a change of interval applies within 5. **Scan now** on the Security page (operators) scans every image of the chosen host, or of every enabled host, whenever it was last scanned, and each image's **Scan** scans just that image. Either updates both databases first, like a scheduled scan. Each host and each image can be asked for at most every 15 minutes (a restart of drydock forgets the times); asking sooner says how long to wait. Every ask is in the audit log.
+**Admin > Settings > Scan images for vulnerabilities**: every 6 or 12 hours, every day (the default), every 3 days, every week, or only when asked. An image is due when it was never scanned or its last scan is older than the interval. When an image's last scan has reached the interval, those older than half of it are scanned in the same pass, so that they share one database update. The first scan after drydock starts waits 10 minutes, and a change of interval applies within 5. **Scan now** on the Security page (operators) scans every image of the chosen host, or of every enabled host, whenever it was last scanned, and each image's **Scan** scans just that image. Either updates both databases first, like a scheduled scan. Each host and each image can be asked for at most every 15 minutes (a restart of drydock forgets the times); asking sooner says how long to wait. Every ask is in the audit log.
 
 ## Alerts
 

@@ -4,7 +4,8 @@ Each pass first brings both vulnerability databases up to date (trivy --download
 grype db update), then scans every image that is due against that copy, with the scanners'
 own updates off so the whole pass uses one database. An image is due when it was never
 scanned, or last scanned security_scan_hours ago (the settings page; never by itself when
-0). The security page asks for a pass of one host at once, every image of it due.
+0); a scan that old brings the ones past half of it into the same pass (due_scans). The
+security page asks for a pass of one host at once, every image of it due.
 
 An image is exported from its host's daemon (docker save, through the same connection as
 everything else) to a directory of its own in the staging directory, scanned by both, and
@@ -469,6 +470,37 @@ def summary(findings: list[dict[str, Any]]) -> dict[str, int]:
     return counts(findings) | {"fixable": sum(1 for f in findings if f.get("fixed"))}
 
 
+def due_scans(
+    rows: list[tuple[Host, ImageScan]],
+    asked: set[tuple[int, int | None]],
+    every: timedelta | None,
+    now: datetime,
+) -> list[tuple[Host, ImageScan]]:
+    """The images a pass scans: those asked for and, with an interval, those never scanned,
+    last scanned that long ago, or failed RETRY_AFTER ago. Once one has reached the interval,
+    every image past half of it goes along. Images finish minutes apart, so they would
+    otherwise come due in ever more passes, each with its own database update, and an image
+    two hosts share would be exported from both. Half, because of two groups scanned at
+    different times of the day one is then always old enough to join the other."""
+    ages = {id(r): now - r.scanned_at for _, r in rows if r.scanned_at is not None}
+    if every is not None and any(age >= every for age in ages.values()):
+        every /= 2
+    return [
+        (host, row)
+        for host, row in rows
+        if (host.id, None) in asked
+        or (host.id, row.id) in asked
+        or (
+            every is not None  # else only what was asked for
+            and (
+                row.scanned_at is None
+                or ages[id(row)] >= every
+                or (row.error is not None and ages[id(row)] >= RETRY_AFTER)
+            )
+        )
+    ]
+
+
 # THE SCANNER
 
 
@@ -592,7 +624,7 @@ class Scanner:
             return
         self.running = True
         began = utcnow()
-        due: list[tuple[Host, ImageScan]] = []
+        read: list[tuple[Host, ImageScan]] = []
         urls: dict[int, str] = {}
         for host in hosts:
             try:
@@ -606,20 +638,8 @@ class Scanner:
                     level, "Host %s: reading its containers for scanning failed: %s", host.id, exc
                 )
                 continue
-            for row in rows:
-                if (
-                    (host.id, None) in asked
-                    or (host.id, row.id) in asked
-                    or (
-                        every is not None  # else only what was asked for
-                        and (
-                            row.scanned_at is None
-                            or began - row.scanned_at >= every
-                            or (row.error is not None and began - row.scanned_at >= RETRY_AFTER)
-                        )
-                    )
-                ):
-                    due.append((host, row))
+            read += [(host, row) for row in rows]
+        due = due_scans(read, asked, every, began)
         if not due:
             return
         self.updating = True
