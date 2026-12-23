@@ -3,6 +3,7 @@ the dashboard cards and containers page it feeds."""
 
 import asyncio
 import re
+import threading
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -405,6 +406,20 @@ def test_read_skips_helpers_and_stats_of_stopped_or_vanished_containers() -> Non
     assert (result.volumes, result.networks) == (0, 2)
 
 
+def test_read_asks_about_several_containers_at_once() -> None:
+    """On a slow link, one after another would take seconds for a full host."""
+    together = threading.Barrier(status.REQUESTS, timeout=10)  # breaks if they never meet
+
+    class Slow(FakeApi):
+        def stats(self, cid: str, stream: bool, one_shot: bool) -> dict[str, Any]:
+            together.wait()
+            return super().stats(cid, stream, one_shot)
+
+    ids = [f"c{i}" for i in range(status.REQUESTS)]
+    result = status.read(Slow([summary(cid, cid) for cid in ids]), INSTANCE, {}, 100.0)
+    assert set(result.stats) == set(ids)
+
+
 def test_compose_labels_that_all_came_from_the_image_make_no_stack_member() -> None:
     """lure runs an image Compose built for app, so it carries app's labels from the image;
     like stacks.discover, the snapshot makes it no member. app-web-1 was given labels of its
@@ -496,7 +511,7 @@ def test_read_inspects_on_new_state_change_or_age_only(monkeypatch: pytest.Monke
     api.inspected.clear()
     result = status.read(api, INSTANCE, inspected, 100.0 + status.INSPECT_EVERY)
     # A slot boundary passed: both are due, b although its state change was just inspected.
-    assert api.inspected == ["a", "b"]
+    assert sorted(api.inspected) == ["a", "b"]  # sent at once, in any order
     assert result.restarts["a"] == 2
 
     api.containers_list.pop()

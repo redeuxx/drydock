@@ -11,8 +11,9 @@ CPU comes from one-shot stats, which the daemon answers at once but without
 precpu_stats. The collector keeps each container's previous sample and takes the
 difference between its own polls, so CPU shows from a container's second poll on.
 
-Docker calls run on the collector's own threads (THREADS at most), so a slow host never
-holds the worker threads that the app's sync routes run on.
+Docker calls run on the collector's own threads (THREADS at most, and REQUESTS more while
+one reads a host's containers), so a slow host never holds the worker threads that the
+app's sync routes run on.
 """
 
 import asyncio
@@ -27,6 +28,7 @@ import time
 import zlib
 from collections import Counter, deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -53,6 +55,7 @@ INTERVAL = 10  # seconds between polls of a host
 WARM = 60  # a host is polled while a status page showed it this recently
 TIMEOUT = 8  # per Docker request
 THREADS = 8  # one per host polled at once
+REQUESTS = 6  # Docker requests one reading sends a host at once (docker-py pools 10)
 REFRESH_WAIT = 15  # seconds a page waits for a host's reading after an action
 # Restart counts need an inspect, which the container list lacks. A container is inspected
 # when it first shows up or changes state, and again at most this many seconds later.
@@ -295,10 +298,35 @@ def read(
     bound: dict[str, bool] = {}
     inherited: set[str] = set()
     versions: dict[str, str] = {}
-    # One request per container, one after another. Fine for tens of containers
-    # per host; send them concurrently (bounded by the collector's threads) if a host's
-    # poll ever takes close to INTERVAL.
-    for c in containers:
+
+    def wanted(c: dict[str, Any]) -> bool:
+        """Whether the container is inspected in this reading. One that crashed and came
+        back between two polls is "running" both times, so its start time (the containers
+        page's uptime sort) can be up to INSPECT_EVERY old. Inspect on every poll if that
+        ever matters."""
+        seen = inspected.get(c["Id"])
+        return seen is None or seen.state != str(c.get("State")) or due(c["Id"], seen.at, now)
+
+    def fetch(c: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """One container's stats and, when due, its inspect; None for what it did not
+        answer. Only reads inspected: the loop below updates it."""
+        cid = c["Id"]
+        usage = details = None
+        if c.get("State") in STATS_STATES:
+            # Removed or stopped since the list, or too slow to answer: no stats this time.
+            with contextlib.suppress(*CONTAINER_ERRORS):
+                usage = api.stats(cid, stream=False, one_shot=True)
+        if wanted(c):
+            with contextlib.suppress(*CONTAINER_ERRORS):
+                details = api.inspect_container(cid)
+        return usage, details
+
+    # A round trip or two per container, several at once: one after another they take
+    # seconds on a host behind a slow link, which every action on a container waits for.
+    # A connection error ends the reading, with the requests not yet sent dropped.
+    with ThreadPoolExecutor(REQUESTS, thread_name_prefix="status-read") as pool:
+        fetched = list(pool.map(fetch, containers))
+    for c, (usage, details) in zip(containers, fetched, strict=True):
         cid = c["Id"]
         labels = c.get("Labels") or {}
         if labels.get(PROJECT_LABEL):
@@ -308,24 +336,16 @@ def read(
                 own = None  # unknown: no member this time (fail closed), asked again next poll
             if own is None or not stacks.set_at_create(labels, own):
                 inherited.add(cid)
-        if c.get("State") in STATS_STATES:
-            # Removed or stopped since the list, or too slow to answer: no stats this time.
-            with contextlib.suppress(*CONTAINER_ERRORS):
-                stats[cid] = api.stats(cid, stream=False, one_shot=True)
-        seen = inspected.get(cid)
+        if usage is not None:
+            stats[cid] = usage
         state = str(c.get("State"))
-        # A container that crashed and came back between two polls is "running"
-        # both times, so its start time (the containers page's uptime sort) can be up to
-        # INSPECT_EVERY old. Inspect on every poll if that ever matters.
-        if seen is None or seen.state != state or due(cid, seen.at, now):
-            try:
-                details = api.inspect_container(cid)
-            except CONTAINER_ERRORS:
+        if wanted(c):
+            if details is None:
                 continue
             count = details.get("RestartCount")
             image = (details.get("Config") or {}).get("Image")
             bindings = (details.get("HostConfig") or {}).get("PortBindings")
-            seen = inspected[cid] = Inspected(
+            inspected[cid] = Inspected(
                 now,
                 state,
                 count if is_int(count) else 0,
@@ -334,6 +354,7 @@ def read(
                 image if isinstance(image, str) else "",
                 isinstance(bindings, dict) and any(bindings.values()),
             )
+        seen = inspected[cid]
         restarts[cid] = seen.restarts
         started[cid] = seen.started_at
         health[cid] = seen.health
