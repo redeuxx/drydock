@@ -3,9 +3,11 @@ import threading
 from pathlib import Path
 
 import pytest
+from starlette.requests import Request
 
 import drydock
 from drydock import templating
+from drydock.routes.auth import page_the_form_was_on
 from tests.conftest import Browser, add_user, make_settings, running
 
 pytestmark = pytest.mark.anyio
@@ -265,3 +267,8 @@ def test_times_show_in_drydocks_zone_with_utc_beside_them() -> None:
         assert templating.stamp(moment) == "2026-11-01 16:30:18 UTC"
     finally:
         templating.set_zone("UTC")
+
+
+def test_a_malformed_referer_leads_to_the_dashboard() -> None:
+    headers = [(b"host", b"testserver"), (b"referer", b"http://[bad/hosts")]
+    assert page_the_form_was_on(Request({"type": "http", "headers": headers})) == "/"

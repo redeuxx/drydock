@@ -49,7 +49,10 @@ def safe_next(value: str | None) -> str:
 
 def page_the_form_was_on(request: Request) -> str:
     """The same-site page a refused form was submitted from, query string included."""
-    referer = urlsplit(request.headers.get("referer", ""))
+    try:
+        referer = urlsplit(request.headers.get("referer", ""))
+    except ValueError:  # such as an unclosed IPv6 bracket
+        return "/"
     if referer.netloc != request.headers.get("host"):
         return "/"
     path = referer.path or "/"

@@ -201,7 +201,10 @@ def check_socket_path(value: str) -> str | None:
 
 
 def parse_port(value: str) -> int | None:
-    return int(value) if value.isdigit() and 1 <= int(value) <= 65535 else None
+    # Five digits at most: int() refuses a very long number.
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+        return None
+    return int(value)
 
 
 def validate(form: HostForm, run_dir: Path) -> list[str]:

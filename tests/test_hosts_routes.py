@@ -158,6 +158,8 @@ async def test_replacing_the_key(admin: Browser) -> None:
     [
         ({"name": "has space"}, "Name must be"),
         ({"name": ""}, "Name must be"),
+        ({"port": "\u00b2"}, "Port"),
+        ({"port": "9" * 5000}, "Port"),
         ({"address": "-oProxyCommand=x"}, "Enter a host name"),
         ({"address": "host_name.example"}, "Enter a host name"),
         ({"address": "[::1]"}, "Enter a host name"),
