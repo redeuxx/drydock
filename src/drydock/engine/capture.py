@@ -693,9 +693,17 @@ def restorable(
     as usual when it could not read a file to its end or an export failed, so a stream cut
     short is only seen in the tar itself. Raises CaptureError for what a restore would
     refuse. Device nodes and FIFOs hold no data and are left out."""
-    dropped: list[str] = []
+    named: list[str] = []
+    count = 0
+
+    def drop(name: str) -> None:
+        nonlocal count
+        count += 1
+        if len(named) < MAX_NAMED:
+            named.append(name)
+
     guard = InnerTarGuard(
-        kind, file_name=file_name, label=what, drop=None if kind == "image" else dropped.append
+        kind, file_name=file_name, label=what, drop=None if kind == "image" else drop
     )
     with contextlib.closing(chunks):  # type: ignore[type-var]
         try:
@@ -709,9 +717,9 @@ def restorable(
                 "data is cut short, a file that shrank while it was read, or a disk error on "
                 "the host, can be the cause."
             ) from None
-    if dropped:
-        names = ", ".join(ascii(name) for name in dropped[:MAX_NAMED])
-        more = f" and {len(dropped) - MAX_NAMED} more" if len(dropped) > MAX_NAMED else ""
+    if count:
+        names = ", ".join(ascii(name) for name in named)
+        more = f" and {count - len(named)} more" if count > len(named) else ""
         log(f"{what}: left out device files and FIFOs, which hold no data: {names}{more}.")
 
 

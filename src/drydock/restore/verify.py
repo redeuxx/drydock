@@ -930,7 +930,7 @@ class InnerTarGuard:
         self.rename_to = rename_to
         self.label = label
         self._drop = drop
-        self._dropped: set[str] = set()  # canonical paths
+        self._dropped: set[bytes] = set()  # digests of canonical paths
         self.captured: dict[str, bytes] = {}
         self._capture = frozenset(capture)
         self._header = bytearray()  # the header block being read
@@ -1169,9 +1169,11 @@ class InnerTarGuard:
                 if len(self._links) > MAX_INNER_LINKS:
                     raise self._fail("holds too many symbolic links")
         if self._drop is not None and (
-            kind in SPECIAL_KINDS or (kind == b"1" and target in self._dropped)
+            kind in SPECIAL_KINDS or (kind == b"1" and link_key(target) in self._dropped)
         ):
-            self._dropped.add(canonical)
+            self._dropped.add(link_key(canonical))
+            if len(self._dropped) > MAX_INNER_LINKS:
+                raise self._fail("holds too many device nodes and FIFOs")
             self._drop(name)
             self._end_entry()
             return b""

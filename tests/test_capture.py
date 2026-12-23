@@ -1215,6 +1215,18 @@ def test_device_files_are_left_out_of_a_volume_with_a_note() -> None:
     assert len(lines) == 3
 
 
+def test_left_out_entries_are_bounded_and_named_briefly(monkeypatch) -> None:
+    """A container can fill its volume with FIFOs: their names never pile up in memory."""
+    pipes = [(f"./p{n}", tarfile.FIFOTYPE, b"", "") for n in range(8)]
+    data = tar_of(("./", tarfile.DIRTYPE, b"", ""), *pipes)
+    lines, log = collect()
+    list(capture.restorable(stream(data), "dir", "Volume db", log))
+    assert "'./p4' and 3 more" in lines[0] and "p5" not in lines[0]
+    monkeypatch.setattr("drydock.restore.verify.MAX_INNER_LINKS", 7)
+    with pytest.raises(capture.CaptureError, match="too many device nodes"):
+        list(capture.restorable(stream(data), "dir", "Volume db", log))
+
+
 @needs_dind
 def test_hard_links_to_a_symlink_are_saved_and_can_be_restored(dind) -> None:
     """cp -al and rsync -H make them: Docker sends each further name as a hard link."""
