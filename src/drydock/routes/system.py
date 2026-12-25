@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import JSONResponse, Response
+from pydantic import AwareDatetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -188,12 +189,16 @@ def feed_read(
     request: Request,
     auth: Viewer,
     next_path: Annotated[str, Form(alias="next")] = "/",
+    until: Annotated[AwareDatetime | None, Form()] = None,
     db: Session = Depends(get_db),
 ) -> Response:
-    """Marks every notification read for this user."""
+    """Marks this user's notifications read: those up to until, when the page that asks
+    was made (one left open does not know the later ones), or every one without it. Never
+    marks any unread again."""
     user = db.get(User, auth.user.id)
     if user is not None:
-        user.feed_read_at = utcnow()
+        now = utcnow()
+        user.feed_read_at = max(min(until or now, now), feed.read_since(user))
     audit.record(
         db, actor=auth.user.username, action="feed.read", ip=client_ip(request), details={}
     )

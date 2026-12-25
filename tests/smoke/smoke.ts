@@ -838,9 +838,26 @@ await Promise.all([
 ]);
 check(path(page) === "/login", "an htmx request without a session redirects to /login");
 
-// LOGOUT THROUGH HTMX
+// THE BELL
 
 await login();
+await page.goto("/");
+const unreadCount = page.locator("#bell [data-unread-count]");
+check((await unreadCount.count()) === 1, "the bell counts the run above as unread");
+await Promise.all([
+  page.waitForResponse((response) => response.url() === `${BASE}/feed/read`),
+  page.click("#bell summary"),
+]);
+await unreadCount.waitFor({ state: "detached", timeout: 5000 });
+check((await page.locator("#bell [data-unread]").count()) > 0, "what was new keeps its dot while the bell is open");
+await page.click("#bell summary");
+await page.locator("#bell [data-unread]").first().waitFor({ state: "detached", timeout: 5000 });
+check(path(page) === "/", "opening the bell stays on the page");
+await page.goto("/");
+check((await unreadCount.count()) === 0, "opening the bell marked its notifications read");
+
+// LOGOUT THROUGH HTMX
+
 await page.click("#user-menu summary");
 await Promise.all([page.waitForURL(`${BASE}/login`), page.click("#user-menu form[action='/logout'] button")]);
 check(path(page) === "/login", "htmx logout lands on /login");

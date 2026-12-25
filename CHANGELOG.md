@@ -24,6 +24,7 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - An IPv6 address works in `DRYDOCK_BASE_URL`.
 
 ### Improvements
+- Opening the notification bell marks its notifications as read. What came after the page was loaded stays unread.
 - The page of an update policy's run links to the policy and to the stack or container it updates.
 - Everything drydock does on an SSH host behind a slow link takes fewer round trips, and the live status reads several containers at once, so the page answers sooner after a start, stop, or restart.
 - Images due for a security scan are scanned together again, instead of in more and more separate passes a day, each with its own database update.

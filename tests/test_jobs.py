@@ -6,11 +6,13 @@ against real daemons are in test_runs_docker.py.
 """
 
 import asyncio
+import html
 import json
 import re
 import threading
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import anyio
@@ -1096,6 +1098,37 @@ async def test_the_bell_counts_unread_runs_until_marked_read(admin: Browser) -> 
     page = (await admin.get("/jobs")).text
     assert "unread" not in page.split("</header>")[0]
     assert "Backup of belled: done" in (await admin.get("/feed")).text
+
+
+async def test_a_page_marks_read_only_what_it_knew_of(admin: Browser) -> None:
+    job_id = await add_job(admin, "belled")
+    page = (await admin.get("/jobs")).text
+    assert 'name="until"' not in page, "nothing unread"
+    insert = (
+        "INSERT INTO runs (job_id, kind, status, stopped_containers_json, created_at,"
+        " finished_at) VALUES (?, 'backup', 'done', '[]', ?, ?)"
+    )
+
+    def finish(when: datetime) -> None:
+        stamp = when.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
+        admin.sql(insert, (job_id, stamp, stamp))
+
+    finish(datetime.now(UTC))
+    page = (await admin.get("/jobs")).text
+    assert "Notifications, 1 unread" in page
+    (until,) = re.findall(r'name="until" value="([^"]+)"', page)
+    finish(datetime.now(UTC))  # after the page was made: its bell does not show it
+    form = {"next": "/jobs", "until": html.unescape(until)}
+    assert (await admin.post("/feed/read", form)).status_code == 303
+    assert "Notifications, 1 unread" in (await admin.get("/jobs")).text
+    assert (await admin.post("/feed/read", {"next": "/jobs"})).status_code == 303
+    assert "unread" not in (await admin.get("/jobs")).text.split("</header>")[0]
+    # An older page brings none back, and a time ahead does not hide what is to come.
+    await admin.post("/feed/read", form)
+    assert "unread" not in (await admin.get("/jobs")).text.split("</header>")[0]
+    await admin.post("/feed/read", form | {"until": "2999-01-01T00:00:00+00:00"})
+    finish(datetime.now(UTC))
+    assert "Notifications, 1 unread" in (await admin.get("/jobs")).text
 
 
 async def test_viewers_see_backups_but_not_restores_or_alerts(admin: Browser) -> None:

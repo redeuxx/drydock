@@ -284,6 +284,49 @@ document.addEventListener("click", (event) => {
   }
 });
 
+// NOTIFICATIONS
+//
+// Opening the bell marks what it knows of as read. The dots stay while it is open, so what
+// is new can still be told, and go when it closes. If it fails, the count and the "Mark all
+// read" button (which works without script) stay.
+
+async function markFeedRead(bell: HTMLDetailsElement): Promise<void> {
+  const form = bell.querySelector<HTMLFormElement>("form[action='/feed/read']");
+  if (!form || form.dataset.sent) return; // nothing unread, or under way
+  form.dataset.sent = "1";
+  const body = new URLSearchParams();
+  for (const [name, value] of new FormData(form)) if (typeof value === "string") body.append(name, value);
+  try {
+    // As htmx asks: 204 when it worked, 401 once the session ended (else both redirect).
+    const response = await fetch(form.action, { method: "POST", body, headers: { "HX-Request": "true" } });
+    if (response.status !== 204) throw new Error(`HTTP ${response.status}`);
+  } catch {
+    delete form.dataset.sent; // the next opening tries again
+    return;
+  }
+  form.remove();
+  bell.querySelector("[data-unread-count]")?.remove();
+  bell.querySelector("summary")?.setAttribute("aria-label", "Notifications");
+  bell.dataset.read = "1";
+  if (!bell.open) clearUnreadDots(bell);
+}
+
+function clearUnreadDots(bell: HTMLDetailsElement): void {
+  for (const dot of bell.querySelectorAll("[data-unread]")) dot.remove();
+}
+
+// toggle does not bubble: listen in the capture phase.
+document.addEventListener(
+  "toggle",
+  (event) => {
+    const bell = event.target;
+    if (!(bell instanceof HTMLDetailsElement) || bell.id !== "bell") return;
+    if (bell.open) void markFeedRead(bell);
+    else if (bell.dataset.read) clearUnreadDots(bell);
+  },
+  true,
+);
+
 // NAVIGATION GROUPS
 //
 // The sidebar's groups (details[data-nav-group]) stay folded or open as they were left, in

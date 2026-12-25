@@ -8,6 +8,7 @@
   <form method="post" action="/feed/read" hx-post="/feed/read" hx-nonce="{{ csp_nonce }}" class="ml-auto">
     <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
     <input type="hidden" name="next" value="/feed">
+    <input type="hidden" name="until" value="{{ feed.until }}">
     <button type="submit" class="btn btn-outline btn-sm">Mark all read</button>
   </form>
   {% endif %}

@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from drydock.jobs.targets import MAX_TARGETS
-from drydock.models import AuditEvent, Job, Run, User
+from drydock.models import AuditEvent, Job, Run, User, utcnow
 from drydock.security.rbac import Role
 from drydock.updates.versions import update_changes
 
@@ -262,4 +262,10 @@ def unread(db: Session, user: User) -> int:
 
 def summary(db: Session, user: User) -> dict[str, Any]:
     """What base.html's bell shows on every page."""
-    return {"items": items(db, user, DROPDOWN), "unread": unread(db, user), "max": MAX_COUNT}
+    until = utcnow()  # before the reads: what ends after it is not marked read with them
+    return {
+        "items": items(db, user, DROPDOWN),
+        "unread": unread(db, user),
+        "max": MAX_COUNT,
+        "until": until.isoformat(),
+    }
