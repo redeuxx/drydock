@@ -45,7 +45,8 @@
       {% endif %}
       <dt class="opacity-70">Signature</dt><dd>{{ "signed by this drydock" if restore_doc.get("signed") is sameas true else "not signed by this drydock" if restore_doc.get("signed") is sameas false else "not verified yet" }}</dd>
       {% elif run.kind == "update" %}
-      <dt class="opacity-70">Update of</dt><dd class="break-all">{{ run.target_label or "" }}</dd>
+      <dt class="opacity-70">Update of</dt><dd class="break-all">{% if target_url %}<a class="link" href="{{ target_url }}">{{ run.target_label or "containers" }}</a>{% else %}{{ run.target_label or "" }}{% endif %}</dd>
+      {% if policy %}<dt class="opacity-70">Update policy</dt><dd class="break-all">{% if auth.user.role >= Role.admin %}<a class="link" href="/updates/{{ policy.id }}">{{ policy.name }}</a>{% else %}{{ policy.name }}{% endif %}</dd>{% endif %}
       {% if run.outcome == "up_to_date" %}<dt class="opacity-70">Result</dt><dd>Nothing to update: no newer image was found.</dd>{% endif %}
       {% if changes %}<dt class="opacity-70">{{ "Versions" if run.status == "done" else "Planned" }}</dt><dd class="break-words"><ul>{% for line in changes %}<li>{{ line }}</li>{% endfor %}</ul></dd>{% endif %}
       {% if unchanged %}<dt class="opacity-70">Unchanged</dt><dd class="break-words"><ul>{% for line in unchanged %}<li>{{ line }}</li>{% endfor %}</ul></dd>{% endif %}

@@ -34,7 +34,7 @@ from drydock.jobs.dispatcher import (
     json_object,
 )
 from drydock.jobs.runlog import log_path, read_log, read_tail
-from drydock.models import RUN_STATUSES, Job, Run, utcnow
+from drydock.models import EVERY_STACK, RUN_STATUSES, Host, Job, Run, UpdatePolicy, utcnow
 from drydock.routes.auth import client_ip
 from drydock.security.rbac import Role, require_role
 from drydock.security.sessions import Auth
@@ -141,6 +141,32 @@ def job_names(db: Session, runs: list[Run]) -> dict[int, str]:
     return dict(db.execute(select(Job.id, Job.name).where(Job.id.in_(ids))).all())
 
 
+def update_links(db: Session, auth: Auth, run: Run) -> tuple[UpdatePolicy | None, str | None]:
+    """The policy that started an update run, for operators and up (as on the update
+    policies page), and the containers page of its stack or container. None when it has
+    none, or the policy or host is gone."""
+    doc = json_object(run.plan).get("update") if run.kind == "update" else None
+    if not isinstance(doc, dict):
+        return None, None
+    policy = None
+    if auth.user.role >= Role.operator and isinstance(doc.get("policy_id"), int):
+        policy = db.get(UpdatePolicy, doc["policy_id"])
+        if policy is not None and policy.created_at > run.created_at:
+            policy = None  # a later policy that got the deleted one's ID
+    host_id, project, name = doc.get("host_id"), doc.get("project"), doc.get("name")
+    if not isinstance(host_id, int) or db.get(Host, host_id) is None:
+        return policy, None
+    query: dict[str, Any] = {"host": host_id}
+    if isinstance(project, str):
+        if project != EVERY_STACK:
+            query["stack"] = project
+    elif isinstance(name, str):
+        query["q"] = name
+    else:
+        return policy, None
+    return policy, f"/containers?{urlencode(query)}"
+
+
 @router.get("")
 def list_runs(
     request: Request,
@@ -189,6 +215,7 @@ def run_page(
     else:
         # The end, where the outcome is.
         (text, truncated), offset = read_tail(path, PAGE_LOG_LIMIT), 0
+    policy, target_url = update_links(db, auth, run)
     return render(
         request,
         "runs/detail.html",
@@ -200,6 +227,8 @@ def run_page(
         restore_warning=restore_warning(run),
         changes=update_changes(run),
         unchanged=update_current(run),
+        policy=policy,
+        target_url=target_url,
         siblings=list(
             db.scalars(select(Run).where(Run.first_run_id == run.first_run_id).order_by(Run.id))
         )

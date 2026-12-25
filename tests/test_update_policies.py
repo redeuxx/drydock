@@ -608,6 +608,35 @@ async def test_the_runs_pages_show_what_an_update_moved(admin: Browser) -> None:
     assert "Planned" in page and "1.27.2 \u2192 &lt;b&gt;1.27.3&lt;/b&gt; (not applied)" in page
 
 
+async def test_an_update_run_links_to_its_policy_and_target(admin: Browser) -> None:
+    host_id = add_host(admin, "web-host")
+    form = policy_form(host_id, name="nightly app", target_type="stack", target="app")
+    assert (await admin.post("/updates", form)).status_code == 303
+    ((policy_id,),) = admin.sql("SELECT id FROM update_policies")
+    run_id = admin.app.state.dispatcher._create_policy_run(policy_id, "the schedule")
+    policy_link = f'<a class="link" href="/updates/{policy_id}">nightly app</a>'
+    target_link = f'<a class="link" href="/containers?host={host_id}&amp;stack=app">stack app</a>'
+    page = (await admin.get(f"/runs/{run_id}")).text
+    assert policy_link in page and target_link in page
+    assert (await admin.get(f"/containers?host={host_id}&stack=app")).status_code == 200
+
+    # Only admins open a policy, and viewers do not see policies at all.
+    await add_user(admin, "runner", "operator")
+    await add_user(admin, "watcher", "viewer")
+    await admin.login("runner")
+    page = (await admin.get(f"/runs/{run_id}")).text
+    assert "nightly app" in page and policy_link not in page
+    await admin.login("watcher")
+    page = (await admin.get(f"/runs/{run_id}")).text
+    assert "nightly app" not in page and target_link in page
+
+    # A newer policy that got a deleted one's ID is not the run's.
+    with admin.app.state.sessionmaker() as db, db.begin():
+        db.get(UpdatePolicy, policy_id).created_at = datetime.now(UTC) + timedelta(hours=1)
+    await admin.login("admin")
+    assert "nightly app" not in (await admin.get(f"/runs/{run_id}")).text
+
+
 async def test_an_update_that_found_nothing_newer_says_so(admin: Browser) -> None:
     """Done without ever starting: up to date on the runs pages, not done; no bell."""
     with admin.app.state.sessionmaker() as db, db.begin():
