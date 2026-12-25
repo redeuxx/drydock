@@ -563,6 +563,7 @@ async def test_a_stack_that_cannot_be_planned_does_not_stop_the_others(
 
     def plan_stack(api, host, name, *rest, **kw) -> SimpleNamespace:
         planned.append(name)
+        assert kw.get("retry", True), "no locks held: a refused lookup is asked again"
         if name == "a":
             raise dispatcher_module.update_apply.UpdateError("web uses the network of vpn.")
         return SimpleNamespace(plan=None, unchecked=())

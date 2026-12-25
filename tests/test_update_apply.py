@@ -133,6 +133,48 @@ def test_what_is_left_alone_and_what_is_refused() -> None:
         plan_update(Api({WEB: inspect(WEB)}, latest="fail"), 1, [WEB], frozenset(), "1.47")
 
 
+def test_a_second_plan_reuses_the_answers_of_the_first() -> None:
+    api = Api({WEB: inspect(WEB)})
+    known: update_apply.Known = {}
+    first = plan_update(api, 1, [WEB], frozenset(), "1.47", known=known)
+    api.latest = "fail"  # the registry refuses from now on
+    again = plan_update(api, 1, [WEB], frozenset(), "1.47", retry=False, known=known)
+    assert again.changes == first.changes and not again.unchecked
+    # Another run gave the container another image meanwhile: the answer may be older than
+    # that image, so the registry is asked again.
+    api.boxes[WEB]["Image"] = "sha256:" + "9" * 64
+    with pytest.raises(UpdateError, match="registry lookup failed"):
+        plan_update(api, 1, [WEB], frozenset(), "1.47", retry=False, known=known)
+
+
+def test_a_second_plan_asks_again_once_the_tag_moved_on_the_host() -> None:
+    """Another container's update moved the shared tag: the kept answer may be older."""
+
+    class Local(Api):
+        tagged = "sha256:" + "7" * 64
+
+        def inspect_image(self, ref: str) -> dict[str, Any]:
+            return super().inspect_image(ref) | {"Id": self.tagged if ref == "nginx:1.27" else ref}
+
+    api = Local({WEB: inspect(WEB)})
+    known: update_apply.Known = {}
+    plan_update(api, 1, [WEB], frozenset(), "1.47", known=known)
+    api.latest = "sha256:" + "3" * 64
+    api.tagged = "sha256:" + "8" * 64
+    (change,) = plan_update(api, 1, [WEB], frozenset(), "1.47", known=known).changes
+    assert change.new == api.latest
+
+
+def test_a_second_plan_keeps_a_refusal_of_the_first() -> None:
+    """Its container was not locked: an answer now would add one the run does not hold."""
+    api = Api({WEB: inspect(WEB)}, latest="fail")
+    known: update_apply.Known = {}
+    first = plan_update(api, 1, [WEB], frozenset(), "1.47", stack=True, known=known)
+    api.latest = NEW
+    again = plan_update(api, 1, [WEB], frozenset(), "1.47", stack=True, retry=False, known=known)
+    assert first.unchecked == again.unchecked == ("caaaa",) and again.plan is None
+
+
 class States:
     """inspect_container answers from a list of states, the last one repeating."""
 

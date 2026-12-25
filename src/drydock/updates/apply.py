@@ -225,8 +225,31 @@ def stack_order(api: Any, project: str, instance_id: str) -> list[stacks.Member]
         raise UpdateError(f"Cannot read stack {project} from the Docker daemon.") from None
 
 
+# (ID of the image a container runs, reference, ID of the image that names on the host):
+# the digest the registry named for the reference, or why it could not be asked.
+Known = dict[tuple[str, str, str], str | Exception]
+
+
+def ask_registry(api: Any, info: dict[str, Any], ref: str, retry: bool, known: Known) -> str:
+    """Blocking. distribution_digest, or what an earlier plan of the same run got (known,
+    which keeps this one too). Not once the container runs another image or the tag moved
+    on the host: a run that ended meanwhile may have brought one newer than that answer.
+    A refusal is kept as well: the run locked nothing for that container, so an answer to
+    a later plan would only fail it."""
+    key = (str(info.get("Image") or ""), ref, str(image_info(api, ref).get("Id") or ""))
+    if key not in known:
+        try:
+            known[key] = distribution_digest(api, ref, retry=retry)
+        except (docker.errors.DockerException, requests.RequestException) as exc:
+            known[key] = exc
+    found = known[key]
+    if isinstance(found, Exception):
+        raise found
+    return found
+
+
 def newest_digest(
-    api: Any, info: dict[str, Any], ref: str, retry: bool = True
+    api: Any, info: dict[str, Any], ref: str, retry: bool, known: Known
 ) -> tuple[str | None, str]:
     """Blocking. The digest to pull, or None and why not. Raises UpdateError when the
     registry cannot be asked (LookupRefused when that may pass)."""
@@ -239,7 +262,7 @@ def newest_digest(
         if not newer or newer.get("Id") == info.get("Image") or not repo_digests(newer):
             return None, "built on the host (no registry digest), so not updated."
     try:
-        latest = distribution_digest(api, ref, retry=retry)
+        latest = ask_registry(api, info, ref, retry, known)
     except (docker.errors.DockerException, requests.RequestException) as exc:
         raise (LookupRefused if passing(exc) else UpdateError)(lookup_error(exc)) from None
     except ValueError, KeyError, TypeError:
@@ -280,6 +303,7 @@ def plan_update(
     stack: bool = False,
     switch: Mapping[str, str] | None = None,
     retry: bool = True,
+    known: Known | None = None,
 ) -> Planned:
     """Blocking. The plan that updates the containers that have a newer image, in the
     order given (a stack's: dependencies first). healthy_first maps a container ID to the
@@ -300,7 +324,9 @@ def plan_update(
     switch maps a container ID to the repository:tag it moves to (updates/switch.py). A
     switch that cannot be made (the registry does not know the tag) raises UpdateError,
     in a stack too: nothing moves then. retry: whether a refused registry lookup is asked
-    again (engine/capture.py distribution_digest); not while holding the locks."""
+    again (engine/capture.py distribution_digest); not while holding the locks. known:
+    the registry's answers, kept from one plan of a run to its next (ask_registry)."""
+    known = {} if known is None else known
     waits = healthy_first or {}
     planned: dict[str, str] = {}  # container ID: name, of those this plan makes again
     images: list[ImageStep] = []
@@ -348,7 +374,7 @@ def plan_update(
         latest = None
         if moving_to is not None:
             try:
-                latest = distribution_digest(api, moving_to, retry=retry)
+                latest = ask_registry(api, info, moving_to, retry, known)
             except (docker.errors.DockerException, requests.RequestException) as exc:
                 raise UpdateError(f"{name}: {moving_to}: {lookup_error(exc)}") from None
             except ValueError, KeyError, TypeError:
@@ -360,7 +386,7 @@ def plan_update(
             why = "pinned by digest or image ID, so not updated."
         else:
             try:
-                latest, why = newest_digest(api, info, ref, retry)
+                latest, why = newest_digest(api, info, ref, retry, known)
             except UpdateError as exc:
                 if follows:
                     notes.append(f"{name}: {exc}")
@@ -528,6 +554,7 @@ def plan_containers(
     *,
     tag: str | None = None,
     retry: bool = True,
+    known: Known | None = None,
 ) -> Planned:
     """Blocking. plan_update for the containers; with tag, each switches to it
     (updates/switch.py). One made from an image ID has no repository: UpdateError."""
@@ -542,7 +569,9 @@ def plan_containers(
         if moving_to is None:
             raise UpdateError(f"{name}: made from an image ID, it has no repository to follow.")
         moves[str(info["Id"])] = moving_to
-    return plan_update(api, host_id, container_ids, own, api_version, switch=moves, retry=retry)
+    return plan_update(
+        api, host_id, container_ids, own, api_version, switch=moves, retry=retry, known=known
+    )
 
 
 def plan_stack(
@@ -556,6 +585,7 @@ def plan_stack(
     tag: str | None = None,
     main: str | None = None,
     retry: bool = True,
+    known: Known | None = None,
 ) -> Planned:
     """Blocking. plan_update for the Compose project's containers on this daemon, found
     now and put in dependency order. With tag, the stack's main service (main, or the one
@@ -592,6 +622,7 @@ def plan_stack(
         stack=True,
         switch=moves,
         retry=retry,
+        known=known,
     )
     return replace(planned, notes=(*notes, *planned.notes))
 

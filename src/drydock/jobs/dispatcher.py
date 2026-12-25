@@ -1917,6 +1917,7 @@ class Dispatcher:
                 # A stack's members are found again after the locks, like everything else.
                 tag = doc.get("tag") if isinstance(doc.get("tag"), str) else None
                 main = doc.get("main") if isinstance(doc.get("main"), str) else None
+                known: update_apply.Known = {}  # the registry's answers, for both plans
                 if project is not None:
                     plan_now = functools.partial(
                         update_apply.plan_stack,
@@ -1928,6 +1929,7 @@ class Dispatcher:
                         handle.api_version,
                         tag=tag,
                         main=main,
+                        known=known,
                     )
                 else:
                     plan_now = functools.partial(
@@ -1938,6 +1940,7 @@ class Dispatcher:
                         own,
                         handle.api_version,
                         tag=tag,
+                        known=known,
                     )
                 planned = await run_blocking(plan_now)
                 if planned.plan is not None:
@@ -1949,7 +1952,8 @@ class Dispatcher:
                     keys = scoped(planned.plan.lock_keys, host.id, scope)
                     held = await self._acquire(keys, run_id, run_log)
                 active.started = True
-                # Under the locks: no waits between registry lookups (the first plan had them).
+                # Under the locks: with what the registry told the first plan, and no waits
+                # when it must be asked again.
                 planned = await run_blocking(functools.partial(plan_now, retry=False))
                 for line in planned.notes:
                     run_log(line)
@@ -2034,7 +2038,6 @@ class Dispatcher:
                     self._hosts.instance_id,
                     own,
                     handle.api_version,
-                    retry=False,  # each stack's own run asks again with waits
                 )
             except SAFE_ERRORS as exc:  # the stacks after it are still updated
                 run_log(f"Stack {name}: {exc}")

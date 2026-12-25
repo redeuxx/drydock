@@ -653,6 +653,54 @@ def test_pulls_run_before_any_load_and_a_pull_error_changes_nothing(
     assert not fake.called("tag")
 
 
+LIMITED = "toomanyrequests: retry-after: 141.978µs, allowed: 44000/minute"
+
+
+# As containerd's image store words it, from an answer without a body.
+CONTAINERD = "unexpected status from HEAD request to https://ghcr.io/v2/x: 429 Too Many Requests"
+
+
+def limited_error(message: str) -> docker.errors.APIError:
+    response = type("R", (), {"status_code": 500, "reason": "", "url": ""})()
+    return docker.errors.APIError("x", response=response, explanation=message)
+
+
+@pytest.mark.parametrize("raised", [False, True])
+@pytest.mark.parametrize("message", [LIMITED, CONTAINERD])
+def test_a_pull_the_registry_limits_is_tried_again(
+    fake: FakeAPI, monkeypatch: pytest.MonkeyPatch, raised: bool, message: str
+) -> None:
+    fake.images[DIGEST_REF] = {"Id": FOREIGN_ID}
+    asked: list[str] = []
+    refusals = 2
+
+    def pull(repository: str, stream: bool = False, decode: bool = False):
+        asked.append(repository)
+        if len(asked) > refusals:
+            return iter([{"status": "Pull complete"}])
+        if raised:
+            raise limited_error(message)
+        return iter([{"error": message}])
+
+    monkeypatch.setattr(fake, "pull", pull)
+    lines: list[str] = []
+    cancel = threading.Event()
+    assert apply.pull_image(fake, image_step("pull"), cancel, lines.append) == FOREIGN_ID
+    assert len(asked) == 3 and sum("limits requests" in line for line in lines) == 2
+
+    asked.clear()
+    refusals = 99  # it gives up after the retries, with the registry's reason
+    with pytest.raises(apply.ApplyError, match=r"(?i)too ?many ?requests"):
+        apply.pull_image(fake, image_step("pull"), cancel, lines.append)
+    assert len(asked) == 3
+
+    asked.clear()
+    cancel.set()  # no waiting for a cancelled run
+    with pytest.raises(apply.Cancelled):
+        apply.pull_image(fake, image_step("pull"), cancel, lines.append)
+    assert len(asked) == 1
+
+
 def test_pull_tags_the_refs_on_the_pulled_image(fake: FakeAPI) -> None:
     fake.images[DIGEST_REF] = {"Id": FOREIGN_ID}  # another store, another ID: still accepted
     step = image_step("pull", refs=("web:1", "registry.example:5000/web"))

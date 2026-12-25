@@ -13,6 +13,7 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - An image whose tag has moved to a newer one is saved itself, not the newer image under its name. An image scope backup fails when the image is gone. Backups of images made while the tag pointed elsewhere hold the wrong image: back those containers up again.
 - An update keeps the command of a container that has its own entrypoint.
 - A policy for every stack goes on past a stack it cannot plan, and lists it.
+- Updates fail less often when a registry limits requests (HTTP 429, `toomanyrequests`): a run keeps the answers it got instead of asking again right before it updates, a limited pull is tried again, and a policy for every stack tries limited lookups again too.
 - A policy's backup first counts as failed when its job no longer backs up what the policy updates.
 - An overwrite restore checks that the containers it refers to exist before it replaces any data, and warns when it would cut another container off from its network. A skipped directory that other containers use no longer blocks a restore.
 - A container's recovery during an update, and a crash soon after a restart, are alerted.

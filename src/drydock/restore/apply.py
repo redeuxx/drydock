@@ -95,7 +95,7 @@ import requests
 from docker.types import Mount
 
 from drydock.archive.writer import Cancelled
-from drydock.engine import stacks
+from drydock.engine import capture, stacks
 from drydock.engine.capture import DATA_CHUNK, GO_MODE_DIR, PLATFORM_API
 from drydock.engine.compose_files import GO_MODE_TYPE
 from drydock.hosts import helper, inventory
@@ -627,20 +627,39 @@ def message_of(line: object) -> str | None:
     return str(error)[:MAX_MESSAGE]
 
 
+def rate_limited(error: str, status: int | None = None) -> bool:
+    """Whether a pull failed on the registry's rate limit: HTTP 429, or in the
+    text the daemon passes on, its error code or (containerd) the status line."""
+    text = error.lower()
+    return status == 429 or "toomanyrequests" in text or "too many requests" in text
+
+
 def pull_image(api, step: ImageStep, cancel: threading.Event, log: Callable[[str], None]) -> str:
     """Pulls the confirmed digest. Returns the image ID; tag_image moves the refs once
-    every pull succeeded."""
+    every pull succeeded. A pull the registry limits is tried again after the waits of a
+    refused lookup (engine/capture.py distribution_digest)."""
     if step.pull is None:
         raise ApplyError(f"Image {step.label} has nothing to pull.")
     log(f"Pulling image {step.label} ({step.pull}).")
-    try:
-        for line in api.pull(step.pull, stream=True, decode=True):
-            if cancel.is_set():
-                raise Cancelled(CANCELLED)
-            if (error := message_of(line)) is not None:
-                raise ApplyError(f"Pulling image {step.label} failed: {error}")
-    except docker.errors.APIError as exc:
-        raise ApplyError(f"Pulling image {step.label} failed: {explain(exc)}") from None
+    waits = list(capture.DISTRIBUTION_RETRIES)
+    while True:
+        error = status = None
+        try:
+            for line in api.pull(step.pull, stream=True, decode=True):
+                if cancel.is_set():
+                    raise Cancelled(CANCELLED)
+                if (error := message_of(line)) is not None:
+                    break
+        except docker.errors.APIError as exc:
+            error, status = explain(exc), exc.status_code
+        if error is None:
+            break
+        if not waits or not rate_limited(error, status):
+            raise ApplyError(f"Pulling image {step.label} failed: {error}")
+        wait = waits.pop(0)
+        log(f"The registry limits requests now; pulling again in {wait} seconds.")
+        if cancel.wait(wait):
+            raise Cancelled(CANCELLED)
     info = found(api.inspect_image, step.pull)
     if info is None:
         raise ApplyError(f"Image {step.label} was pulled but is not on the host.")

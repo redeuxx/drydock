@@ -10,7 +10,7 @@ See [Newer images](hosts.md#newer-images): drydock checks every 6 hours by defau
 
 Operators click **Update** on that container's row (it asks first). This starts an update run, with its own page and log like a backup:
 
-1. Drydock asks the registry again which digest the tag names, and pulls exactly that digest. Nothing changes if the pull fails.
+1. Drydock asks the registry again which digest the tag names, and pulls exactly that digest. When the registry limits requests, drydock tries again after 5 and 30 seconds. Nothing changes if the pull fails.
 2. The tag moves to the new image. The container is stopped with its own stop timeout, its restart policy is turned off for the moment, and it is renamed `<name>-drydock-old`.
 3. A new container with the original's name and full configuration (command, environment, mounts, networks and addresses, ports, labels, restart policy) is created from the tag and started, if the original was running.
 4. Drydock checks the new container. One with a healthcheck must become healthy within the time its own healthcheck allows (its start period, then its retries; at least 2 minutes, at most 15); one without must keep running, without restarting, for 15 seconds.

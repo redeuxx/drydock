@@ -13,9 +13,11 @@ import docker.errors
 import pytest
 
 from drydock.config import DEFAULT_HELPER_IMAGE
+from drydock.engine.capture import distribution_digest
 from drydock.hosts import client as docker_client
 from drydock.hosts import helper
 from drydock.models import Host
+from drydock.updates import apply as update_apply
 from tests.conftest import Browser
 from tests.docker_support import DOCKER_URL, TEST_LABEL, host_docker, insert_host, needs_docker
 
@@ -142,7 +144,9 @@ def by_name(api, name: str) -> dict:
 
 
 @needs_docker
-async def test_an_update_replaces_a_container_or_puts_it_back(admin: Browser) -> None:
+async def test_an_update_replaces_a_container_or_puts_it_back(
+    admin: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
     handle = await docker_client.run_blocking(host_docker)
     client = handle.client
     api = client.api
@@ -182,9 +186,16 @@ async def test_an_update_replaces_a_container_or_puts_it_back(admin: Browser) ->
         tagged = f"{repository}:latest"
         new_image = (await docker_client.run_blocking(api.inspect_image, tagged))["Id"]
         dispatcher = admin.app.state.dispatcher
+        asked: list[str] = []
 
+        def lookup(api, ref: str, *, retry: bool = True) -> str:
+            asked.append(ref)
+            return distribution_digest(api, ref, retry=retry)
+
+        monkeypatch.setattr(update_apply, "distribution_digest", lookup)
         run_id = await dispatcher.submit_update(host_id, [good.id], "tester", good.name)
         await dispatcher.wait(run_id)
+        assert asked == [tagged], "once: the plan under the locks uses the first one's answer"
         assert admin.sql("SELECT kind, status, error FROM runs WHERE id = ?", (run_id,)) == [
             ("update", "done", None)
         ]
