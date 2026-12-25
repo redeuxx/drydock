@@ -27,18 +27,28 @@ staging directory (Dispatcher.clean_staging_now), prunes finished runs older tha
 DRYDOCK_RUN_HISTORY_DAYS with their log files (Dispatcher.prune_history) and deletes
 expired uploads (restore.uploads.expire). Each step's failure is logged and does not stop
 the others.
+
+The image prune (the settings page; off by default) removes every enabled host's untagged or
+unused images, one host after another. An update or restore may have pulled an image no
+container uses yet, so before each host it waits while any run is active or an update policy
+is due within PRUNE_CLEAR, and asks again every PRUNE_RETRY; after PRUNE_GIVE_UP it leaves the
+rest for the next time and tells admins in the bell. A prune missed while drydock was stopped
+is not caught up. A run that starts by hand while Docker prunes is not waited for: at worst
+an update fails because its image is gone, before it stops anything.
 """
 
 import asyncio
 import contextlib
 import logging
 import re
+import time
 import zoneinfo
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anyio.to_thread
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.combining import OrTrigger
@@ -49,16 +59,23 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from drydock import audit
 from drydock.config import Settings, known_zones
-from drydock.hosts.client import run_blocking
-from drydock.hosts.manager import HostManager
-from drydock.jobs.dispatcher import Dispatcher, DispatchError
-from drydock.models import Job, UpdatePolicy, utcnow
+from drydock.hosts import images
+from drydock.hosts.client import DockerUnavailable, open_client, run_blocking
+from drydock.hosts.manager import HostManager, HostUnavailable
+from drydock.jobs.dispatcher import ACTIVE_STATUSES, Dispatcher, DispatchError
+from drydock.models import Host, Installation, Job, Run, UpdatePolicy, utcnow
 from drydock.restore import uploads
 
 log = logging.getLogger("drydock.scheduler")
 
 MISFIRE_GRACE = 3600  # seconds
-MAINTENANCE_ID = "system:maintenance"  # job schedules use their job ID, digits only
+SYSTEM_PREFIX = "system:"  # job schedules use their job ID, digits only
+MAINTENANCE_ID = f"{SYSTEM_PREFIX}maintenance"
+PRUNE_ID = f"{SYSTEM_PREFIX}image-prune"
+PRUNE_SETTLE = 30  # seconds: a run that fires in the same minute is queued by then
+PRUNE_RETRY = 300  # seconds between looks while something is in the way
+PRUNE_GIVE_UP = 6 * 3600  # seconds after the fire
+PRUNE_CLEAR = timedelta(minutes=5)
 MAINTENANCE_EVERY = timedelta(hours=1)
 MAINTENANCE_FIRST = timedelta(minutes=5)
 UPDATE_PREFIX = "update:"
@@ -400,6 +417,8 @@ class Scheduler:
         self._specs: dict[str, tuple[str, str]] = {}  # by Spec.key
         self._reload = asyncio.Lock()  # rebuilds apply in the order they load
         self._maintaining: asyncio.Task[Any] | None = None
+        self._pruning: asyncio.Task[Any] | None = None
+        self._prune_cron: str | None = None  # as scheduled now
         self.running = False
 
     async def start(self) -> None:
@@ -417,6 +436,7 @@ class Scheduler:
             except Exception:
                 log.exception("Catch-up of %s failed", spec.what.lower())
         self._apply(specs, now)
+        self._apply_prune(await run_blocking(self._load_prune))
         self._scheduler.add_job(
             self._maintain,
             IntervalTrigger(seconds=MAINTENANCE_EVERY.total_seconds(), timezone=UTC),
@@ -435,20 +455,21 @@ class Scheduler:
         async with self._reload:
             try:
                 self._apply(await run_blocking(self._load, utcnow()))
+                self._apply_prune(await run_blocking(self._load_prune))
             except Exception:
                 log.exception("Could not reload the schedules")
 
     async def shutdown(self) -> None:
-        """Stops the schedules, and maintenance in progress, before the dispatcher closes
+        """Stops the schedules, and maintenance or a prune in progress, before the dispatcher closes
         and the data directory lock is released."""
         if self.running:
             self.running = False
             self._scheduler.shutdown(wait=False)
-        task = self._maintaining
-        if task is not None and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        for task in (self._maintaining, self._pruning):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
     def next_run_time(self, job_id: int) -> datetime | None:
         job = self._scheduler.get_job(str(job_id)) if self.running else None
@@ -458,12 +479,16 @@ class Scheduler:
         job = self._scheduler.get_job(f"{UPDATE_PREFIX}{policy_id}") if self.running else None
         return job.next_run_time if job is not None else None
 
+    def next_prune_time(self) -> datetime | None:
+        job = self._scheduler.get_job(PRUNE_ID) if self.running else None
+        return job.next_run_time if job is not None else None
+
     def _apply(self, specs: list[Spec], now: datetime | None = None) -> None:
         """Adds, replaces and removes scheduler jobs. An unchanged one keeps its next run.
         With now (at start), each first fire is the first one after now."""
         wanted = {spec.key: spec for spec in specs}
         for job in self._scheduler.get_jobs():
-            if job.id != MAINTENANCE_ID and job.id not in wanted:
+            if not job.id.startswith(SYSTEM_PREFIX) and job.id not in wanted:
                 job.remove()
                 self._specs.pop(job.id, None)
         for key, spec in wanted.items():
@@ -486,6 +511,22 @@ class Scheduler:
                 **first,
             )
             self._specs[key] = (cron, tz)
+
+    def _apply_prune(self, cron: str | None) -> None:
+        """Schedules the image prune, or takes it off. An unchanged one keeps its next run."""
+        if cron == self._prune_cron:
+            return
+        if cron is None:
+            self._scheduler.remove_job(PRUNE_ID)
+        else:
+            self._scheduler.add_job(
+                self._prune_images,
+                trigger(cron, self._settings.tz),
+                id=PRUNE_ID,
+                name="image prune",
+                replace_existing=True,
+            )
+        self._prune_cron = cron
 
     async def _fire(self, job_id: int) -> None:
         """Submits a scheduled run. The run row and jobs.last_fired_at are written in one
@@ -530,6 +571,82 @@ class Scheduler:
             if isinstance(result, int) and result:
                 log.info("Pruned %d run(s) older than %d days", result, days)
 
+    # IMAGE PRUNE
+
+    async def _prune_images(self) -> None:
+        """Prunes every enabled host's images, each once nothing is in the way. A host whose
+        prune fails, whatever the reason, does not stop the others."""
+        self._pruning = asyncio.current_task()
+        give_up = time.monotonic() + PRUNE_GIVE_UP
+        await asyncio.sleep(PRUNE_SETTLE)
+        for host_id in await run_blocking(self._enabled_hosts):
+            if not self.running:
+                return  # shutting down
+            try:
+                if not await self._prune_one(host_id, give_up):
+                    return
+            except Exception:
+                log.exception("Host %d: the scheduled image prune failed", host_id)
+                with contextlib.suppress(Exception):
+                    await run_blocking(self._prune_broke, host_id)
+
+    async def _prune_one(self, host_id: int, give_up: float) -> bool:
+        """Whether to go on with the next host: not once the prune was turned off, or
+        waited too long."""
+        while True:
+            # Read at every look: the wait may be long.
+            host, mode = await run_blocking(self._prune_target, host_id)
+            if mode is None:
+                return False
+            if host is None:
+                return True
+            if not self._update_due() and not await run_blocking(self._run_active):
+                break
+            if time.monotonic() > give_up:
+                log.warning("The scheduled image prune gave up waiting")
+                await run_blocking(self._prune_gave_up)
+                return False
+            await asyncio.sleep(PRUNE_RETRY)
+        try:
+            result = await anyio.to_thread.run_sync(
+                self._prune_host, host, mode, abandon_on_cancel=True
+            )
+        except asyncio.CancelledError:
+            # Shutting down: Docker may have removed some already. Written here, since a
+            # cancelled task cannot wait for a thread. Its failure must not replace the
+            # cancellation: shutdown waits for this task before it restarts containers.
+            try:
+                self._record_prune(host, mode, 0, 0, "Drydock stopped before it ended.")
+            except Exception:
+                log.exception("Host %d: recording the cut-off image prune failed", host_id)
+            raise
+        await run_blocking(self._record_prune, host, mode, *result)
+        return True
+
+    def _update_due(self) -> bool:
+        """Whether an update policy fires within PRUNE_CLEAR."""
+        soon = utcnow() + PRUNE_CLEAR
+        return any(
+            job.id.startswith(UPDATE_PREFIX)
+            and job.next_run_time is not None
+            and job.next_run_time <= soon
+            for job in self._scheduler.get_jobs()
+        )
+
+    def _prune_host(self, host: Host, mode: str) -> tuple[int, int, str | None]:
+        """Blocking. As hosts/images.py prune; never raises."""
+        try:
+            handle = open_client(self._hosts.docker_url(host), timeout=images.PRUNE_TIMEOUT)
+            return images.prune(handle, mode)
+        except HostUnavailable:
+            return 0, 0, "Drydock is not connected to this host."
+        except DockerUnavailable as exc:
+            log.warning("Host %s: %s", host.id, exc)
+            return 0, 0, "Cannot reach the Docker daemon."
+        except Exception:
+            log.exception("Host %s: the scheduled image prune failed", host.id)
+            return 0, 0, "The prune failed; see the server log."
+
     async def _catch_up(self, spec: Spec, now: datetime) -> None:
         """Runs the latest fire missed less than MISFIRE_GRACE ago, or else logs and audits
         the first fire missed since the job's last fire or edit."""
@@ -554,6 +671,90 @@ class Scheduler:
             await run_blocking(mark, spec.job_id, missed)
 
     # DATABASE
+
+    def _load_prune(self) -> str | None:
+        """The image prune's schedule. One that is not valid (edited by hand) is logged and
+        left out."""
+        with self._sessions() as db:
+            cron = db.scalar(select(Installation.image_prune_cron))
+        if cron is None:
+            return None
+        try:
+            checked(cron, self._settings.tz, utcnow())
+        except CronError as exc:
+            log.error("The image prune has no valid schedule, so it does not run: %s", exc)
+            return None
+        return cron
+
+    def _enabled_hosts(self) -> list[int]:
+        with self._sessions() as db:
+            return list(db.scalars(select(Host.id).where(Host.enabled).order_by(Host.name)))
+
+    def _run_active(self) -> bool:
+        with self._sessions() as db:
+            query = select(Run.id).where(Run.status.in_(ACTIVE_STATUSES)).limit(1)
+            return db.scalar(query) is not None
+
+    def _prune_target(self, host_id: int) -> tuple[Host | None, str | None]:
+        """(the host, None once it is gone or disabled; the mode, None once turned off)."""
+        with self._sessions() as db:
+            row = db.scalars(select(Installation)).one()
+            host = db.get(Host, host_id)
+            mode = row.image_prune_mode if row.image_prune_mode in images.PRUNES else "dangling"
+            return (
+                host if host is not None and host.enabled else None,
+                mode if row.image_prune_cron is not None else None,
+            )
+
+    def _record_prune(
+        self, host: Host, mode: str, removed: int, reclaimed: int, error: str | None
+    ) -> None:
+        """Audits a host's prune as the images page does; a failure also rings the bell."""
+        details: dict[str, Any] = {"host": host.name, "mode": mode, "by": TRIGGERED_BY}
+        with self._sessions() as db, db.begin():
+            audit.record(
+                db,
+                actor=None,
+                action="image.prune",
+                target=f"host:{host.id}",
+                outcome="success" if error is None else "failure",
+                details=details
+                | ({"error": error} if error else {"removed": removed, "reclaimed": reclaimed}),
+            )
+            if error is not None:
+                text = f"{host.name}: the scheduled image prune failed. {error}"
+                audit.record(
+                    db,
+                    actor=None,
+                    action="alert.image_prune",
+                    target=f"host:{host.id}",
+                    outcome="failure",
+                    details={"host": host.name, "text": text},
+                )
+
+    def _prune_broke(self, host_id: int) -> None:
+        with self._sessions() as db:
+            host = db.get(Host, host_id)
+            row = db.scalars(select(Installation)).one()
+        if host is not None:
+            error = "The prune failed; see the server log."
+            self._record_prune(host, row.image_prune_mode, 0, 0, error)
+
+    def _prune_gave_up(self) -> None:
+        hours = PRUNE_GIVE_UP // 3600
+        text = (
+            "The scheduled image prune did not finish: runs, or updates about to start, kept it "
+            f"waiting for {hours} hours. It runs again at its next time."
+        )
+        with self._sessions() as db, db.begin():
+            audit.record(
+                db,
+                actor=None,
+                action="alert.image_prune",
+                target="settings",
+                outcome="failure",
+                details={"text": text},
+            )
 
     def _load(self, now: datetime) -> list[Spec]:
         """The enabled jobs with a valid schedule. One that is not valid (edited by hand) or

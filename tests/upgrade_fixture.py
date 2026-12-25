@@ -260,6 +260,10 @@ async def populate(browser: Browser) -> None:
             )
         if hasattr(models.Installation, "security_target_id"):  # added in revision 0024
             db.query(models.Installation).one().security_target_id = ops
+        if hasattr(models.Installation, "image_prune_cron"):  # added in revision 0025
+            installation = db.query(models.Installation).one()
+            installation.image_prune_cron = "30 4 * * 0"
+            installation.image_prune_mode = "unused"
         if hasattr(models, "DockerEvent"):  # added in revision 0016
             db.add_all(
                 models.DockerEvent(

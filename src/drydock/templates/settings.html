@@ -52,6 +52,25 @@
           {% for t in targets %}<option value="{{ t.id }}"{% if t.id == security_target_id %} selected{% endif %}>{{ t.name }}{% if not t.enabled %} (disabled){% endif %}</option>{% endfor %}
         </select>
       </div>
+      <div class="grid gap-x-10 gap-y-2 py-5 first-of-type:pt-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div>
+          <label class="fieldset-legend" for="image-prune-day">Prune images</label>
+          <p id="image-prune-help" class="label block whitespace-normal">Removes images from every enabled host on a schedule, as <strong>Prune images</strong> on the <a class="link" href="/images">Images</a> page does. <strong>Untagged</strong> clears what updates leave behind. <strong>Every unused</strong> also removes tagged images no container uses, stopped ones included: images built on a host or loaded by a restore are gone for good. Going back to an older version then means pulling it again. A prune waits while a backup, restore, or update runs or an update is about to; a failure shows in the notifications. Scheduling one needs your password from the last 10 minutes.</p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <select id="image-prune-day" class="select w-full" name="image_prune_day" aria-describedby="image-prune-help">
+            {% for value, label in prune_days %}<option value="{{ value }}"{% if value == prune_day %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <label class="label text-sm" for="image-prune-time">At ({{ tz }})</label>
+          <input id="image-prune-time" type="time" class="input w-full" name="image_prune_time" value="{{ prune_time }}" required>
+          <label class="label text-sm" for="image-prune-mode">Which images</label>
+          <select id="image-prune-mode" class="select w-full" name="image_prune_mode">
+            <option value="dangling"{% if prune_mode == "dangling" %} selected{% endif %}>Untagged</option>
+            <option value="unused"{% if prune_mode == "unused" %} selected{% endif %}>Every unused</option>
+          </select>
+          {% if prune_next %}<p class="text-sm opacity-70">Next prune: {{ prune_next|stamp(False) }}</p>{% endif %}
+        </div>
+      </div>
       <div class="pt-5">{{ submit("Save") }}</div>
     </form>
   </div>

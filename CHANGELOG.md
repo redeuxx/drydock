@@ -23,6 +23,9 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - Lists that refresh by themselves wait while you use the keyboard in them or an action runs. Going back keeps favourites and folded menus, and the "Settings saved" note goes away.
 - An IPv6 address works in `DRYDOCK_BASE_URL`.
 
+### New features
+- Prune images on a schedule: every day or once a week, on every enabled host, untagged images or every unused one. Off by default (**Admin > Settings**).
+
 ### Improvements
 - Opening the notification bell marks its notifications as read. What came after the page was loaded stays unread.
 - The page of an update policy's run links to the policy and to the stack or container it updates.

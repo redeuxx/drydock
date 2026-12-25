@@ -191,6 +191,12 @@ class Installation(Base):
     # The notification target told about new critical and high findings (scans.py); None:
     # only the bell. Cleared when the target is deleted.
     security_target_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    # When every enabled host's images are pruned (jobs/scheduler.py), in drydock's TZ; None:
+    # never by itself. The mode is one of hosts/images.py PRUNES.
+    image_prune_cron: Mapped[str | None] = mapped_column(String(100), default=None)
+    image_prune_mode: Mapped[str] = mapped_column(
+        String(16), default="dangling", server_default="dangling"
+    )
 
 
 # The choices the settings page offers; 0: only when asked from the security page.

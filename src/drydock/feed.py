@@ -197,6 +197,8 @@ def state_item(event: AuditEvent, since: datetime) -> Item:
     link = f"/containers?host={ident}" if ident.isdigit() else "/"
     if ident.isdigit() and event.action == "alert.vulnerable":
         link = f"/security?host={ident}"
+    elif event.action == "alert.image_prune":
+        link = f"/images?host={ident}" if ident.isdigit() else "/images"
     elif ident.isdigit() and details.get("container"):
         link += "&q=" + quote(str(details["container"]))
     return Item(

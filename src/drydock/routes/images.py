@@ -10,7 +10,8 @@ untagged; nothing is ever forced.
 Admins also prune a host's images, or every enabled host's: the untagged ones no
 container uses (`docker image prune`), or every image no container uses, stopped ones
 included (`docker image prune -a`). A prune is refused while any run is active: an update
-or restore may have pulled an image that no container uses yet.
+or restore may have pulled an image that no container uses yet. The settings page schedules
+the same for every enabled host (jobs/scheduler.py).
 
 No lock against a restore that loads the same image meanwhile; the daemon
 refuses to remove an image a new container already uses. Add a dispatcher key if needed.
@@ -25,7 +26,6 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-import docker.errors
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import select
@@ -33,6 +33,8 @@ from sqlalchemy.orm import Session
 
 from drydock import audit
 from drydock.db import get_db
+from drydock.hosts.images import PRUNE_TIMEOUT, PRUNES, image_error
+from drydock.hosts.images import prune as prune_images
 from drydock.jobs.dispatcher import ACTIVE_STATUSES
 from drydock.models import Host, Run
 from drydock.routes import containers as container_routes
@@ -51,12 +53,6 @@ Admin = Annotated[Auth, Depends(require_role(Role.admin))]
 
 IMAGE_ID_RE = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE_TIMEOUT = 30
-PRUNE_TIMEOUT = 300  # a daemon with many images takes a while
-# Mode: (what the outcome calls the images, Docker's prune filters).
-PRUNES: dict[str, tuple[str, dict[str, Any]]] = {
-    "dangling": ("untagged", {"dangling": True}),
-    "unused": ("unused", {"dangling": False}),
-}
 READERS = 8  # hosts read at the same time on every host's page
 NO_TAG = "<none>:<none>"
 
@@ -70,17 +66,6 @@ class Image:
     users: list[str]  # names of the containers that use it
     newer: bool = False  # a container using it has a newer image, as last checked
     host: Any = None  # the Host it is on
-
-
-def image_error(exc: BaseException) -> str:
-    """Safe to show: the daemon's own text is not quoted (it can name paths)."""
-    if isinstance(exc, docker.errors.NotFound):
-        return "No such image any more."
-    if isinstance(exc, docker.errors.APIError):
-        if exc.status_code == 409:
-            return "Docker refused: a container uses it or another image depends on it."
-        return f"The Docker daemon answered HTTP {exc.status_code or 'an error'}."
-    return "Cannot reach the Docker daemon."
 
 
 def users_by_image(containers: list[dict[str, Any]]) -> dict[str, list[str]]:
@@ -152,22 +137,7 @@ def prune_host(request: Request, host: Host, mode: str) -> tuple[int, int, str |
         handle = open_host(request, host, PRUNE_TIMEOUT)
     except DOCKER_ERRORS as exc:
         return 0, 0, str(exc)
-    try:
-        api = handle.client.api
-        # Docker lists layers among what it deleted: count the images instead.
-        before = {str(i.get("Id")) for i in api.images()}
-        found = api.prune_images(filters=PRUNES[mode][1])
-        after = {str(i.get("Id")) for i in api.images()}
-    except docker.errors.APIError as exc:
-        if exc.status_code == 409:
-            return 0, 0, "Docker is pruning already."
-        return 0, 0, image_error(exc)
-    except ACTION_ERRORS as exc:
-        return 0, 0, image_error(exc)
-    finally:
-        handle.close()
-    reclaimed = found.get("SpaceReclaimed") if isinstance(found, dict) else None
-    return len(before - after), reclaimed if isinstance(reclaimed, int) else 0, None
+    return prune_images(handle, mode)
 
 
 def page(
