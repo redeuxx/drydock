@@ -3,6 +3,7 @@ is faked (hosts/images.py prune: test_status.py)."""
 
 import asyncio
 import json
+import re
 import threading
 from datetime import timedelta
 
@@ -20,10 +21,12 @@ from tests.test_jobs import add_host, add_job
 pytestmark = pytest.mark.anyio
 
 
-def form(**fields: str) -> dict[str, str]:
+def form(**fields: str | list[str]) -> dict[str, str | list[str]]:
     return {
         "update_check_hours": "6",
-        "image_prune_day": "0",
+        "image_prune_repeat": "weekly",
+        "image_prune_weekday": "0",
+        "image_prune_dom": "1",
         "image_prune_time": "04:05",
         "image_prune_mode": "dangling",
     } | fields
@@ -44,7 +47,8 @@ async def test_admins_schedule_a_prune_with_a_recent_password(admin: Browser) ->
     fire = sched.next_prune_time()
     assert (fire.weekday(), fire.hour, fire.minute) == (6, 4, 5), "a Sunday"
     page = (await admin.get("/settings")).text
-    assert '<option value="0" selected>Every Sunday</option>' in page
+    assert '<option value="weekly" selected>Once a week</option>' in page
+    assert '<option value="0" selected>Sun</option>' in page
     assert 'value="04:05"' in page and "Next prune" in page
     ((details,),) = admin.sql("SELECT details FROM audit_events WHERE action = 'settings.update'")
     assert json.loads(details)["image_prune"] == "5 4 * * 0"
@@ -58,12 +62,20 @@ async def test_admins_schedule_a_prune_with_a_recent_password(admin: Browser) ->
         {"image_prune_time": "24:00"},
         {"image_prune_time": "4:05"},
         {"image_prune_time": "0٤:05"},
-        {"image_prune_day": "8"},
-        {"image_prune_day": "* * *"},
+        {"image_prune_repeat": "yearly"},
+        {"image_prune_weekday": "8"},
+        {"image_prune_weekday": "* * *"},
+        {"image_prune_repeat": "days"},
+        {"image_prune_repeat": "days", "image_prune_days": ["7", "x"]},
+        {"image_prune_repeat": "monthly", "image_prune_dom": "31"},
+        {"image_prune_repeat": "monthly", "image_prune_dom": "9" * 5000},
+        {"image_prune_repeat": "monthly", "image_prune_dom": "0" * 5000 + "1"},
         {"image_prune_mode": "everything"},
     ):
         refused = await admin.post("/settings", form(**wrong))
-        assert refused.status_code == 422 and "Choose when to prune" in refused.text, wrong
+        assert refused.status_code == 422 and "Settings not saved. Prune images:" in refused.text, (
+            wrong
+        )
     assert saved(admin) == ("5 4 * * 0", "dangling")
 
     # Changing it needs the password again, as pruning by hand does; saving the rest of the
@@ -73,8 +85,43 @@ async def test_admins_schedule_a_prune_with_a_recent_password(admin: Browser) ->
     assert stale.status_code == 403 and "Re-enter your password" in stale.text
     assert saved(admin) == ("5 4 * * 0", "dangling")
     assert (await admin.post("/settings", form())).status_code == 303
-    assert (await admin.post("/settings", form(image_prune_day="off"))).status_code == 303
+    assert (await admin.post("/settings", form(image_prune_repeat="off"))).status_code == 303
     assert saved(admin)[0] is None and sched.next_prune_time() is None
+
+
+@pytest.mark.parametrize(
+    ("fields", "cron", "shown"),
+    [
+        ({"image_prune_repeat": "daily"}, "5 4 * * *", "daily"),
+        ({"image_prune_repeat": "days", "image_prune_days": ["5", "1"]}, "5 4 * * 1,5", "days"),
+        ({"image_prune_repeat": "weekly", "image_prune_weekday": "3"}, "5 4 * * 3", "weekly"),
+        ({"image_prune_repeat": "monthly", "image_prune_dom": "15"}, "5 4 15 * *", "monthly"),
+        # The same days however they were chosen.
+        ({"image_prune_repeat": "days", "image_prune_days": list("0123456")}, "5 4 * * *", "daily"),
+    ],
+)
+async def test_each_kind_of_schedule_is_saved_and_shown_again(
+    admin: Browser, fields: dict, cron: str, shown: str
+) -> None:
+    assert (await admin.post("/settings", form(**fields))).status_code == 303
+    assert saved(admin)[0] == cron and admin.app.state.scheduler.next_prune_time() is not None
+    page = (await admin.get("/settings")).text
+    assert f'<option value="{shown}" selected>' in page
+    ticked = re.findall(r'name="image_prune_days" value="(\d)"[^>]* checked', page)
+    assert ticked == {"daily": list("1234560"), "days": ["1", "5"], "weekly": ["3"]}.get(
+        shown, list("1234560")
+    )
+    if shown == "monthly":
+        assert '<option value="15" selected>15</option>' in page
+
+
+async def test_a_refused_schedule_keeps_what_was_chosen(admin: Browser) -> None:
+    chosen = {"image_prune_repeat": "days", "image_prune_days": ["2"], "image_prune_time": "25:00"}
+    refused = await admin.post("/settings", form(**chosen, image_prune_mode="unused"))
+    assert refused.status_code == 422 and "Enter a time of day" in refused.text
+    assert '<option value="days" selected>' in refused.text
+    assert re.search(r'name="image_prune_days" value="2"[^>]* checked', refused.text)
+    assert '<option value="unused" selected>' in refused.text and saved(admin)[0] is None
 
 
 @pytest.fixture

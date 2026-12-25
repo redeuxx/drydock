@@ -856,6 +856,31 @@ check(path(page) === "/", "opening the bell stays on the page");
 await page.goto("/");
 check((await unreadCount.count()) === 0, "opening the bell marked its notifications read");
 
+// THE IMAGE PRUNE'S SCHEDULE SHOWS THE FIELDS OF ITS KIND
+
+await page.goto("/settings");
+const pruneTime = page.locator("#image-prune-time");
+check(!(await pruneTime.isVisible()), "an image prune that never runs asks for no time");
+await page.selectOption("#image-prune-repeat", "monthly");
+check(
+  (await page.locator("#image-prune-dom").isVisible()) &&
+    (await pruneTime.isVisible()) &&
+    !(await page.locator("#image-prune-weekday").isVisible()),
+  "a monthly prune shows the day of the month and the time",
+);
+await page.selectOption("#image-prune-repeat", "days");
+for (const day of ["Mon", "Thu"]) {
+  await page.getByRole("checkbox", { name: day, exact: true }).check();
+}
+await page.click("#main form[action='/settings'] button[type=submit]");
+await page.locator("#settings-saved").waitFor({ timeout: 5000 });
+check(
+  (await page.inputValue("#image-prune-repeat")) === "days" &&
+    (await page.locator("input[name=image_prune_days]:checked").count()) === 2 &&
+    (await page.getByText("Next prune:").isVisible()),
+  "a prune on chosen days is saved and shows its next run",
+);
+
 // LOGOUT THROUGH HTMX
 
 await page.click("#user-menu summary");

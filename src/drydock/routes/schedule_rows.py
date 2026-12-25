@@ -35,7 +35,7 @@ WEEK = ((1, "Mon"), (2, "Tue"), (3, "Wed"), (4, "Thu"), (5, "Fri"), (6, "Sat"), 
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
 # 28 at most: later days are missing from some months, so the job would skip those.
 MONTH_DAYS = range(1, 29)
-TIME_RE = re.compile(r"([01]\d|2[0-3]):([0-5]\d)(:00)?")
+TIME_RE = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])(:00)?")
 MANUAL = "Only when started by hand"
 FIELDS = ("sched_repeat", "sched_time", "sched_every", "sched_minute", "sched_dom", "sched_cron")
 
@@ -83,7 +83,8 @@ class Row:
                 raise CronError(scheduler.CRON_FIELDS)
             return line
         if self.repeat == "monthly":
-            if not (self.dom.isascii() and self.dom.isdigit() and int(self.dom) in MONTH_DAYS):
+            # The length first: int() raises on thousands of digits.
+            if not re.fullmatch(r"[0-9]{1,2}", self.dom) or int(self.dom) not in MONTH_DAYS:
                 raise CronError("Choose a day of the month from 1 to 28.")
             hour, minute = self.clock()
             return f"{minute} {hour} {int(self.dom)} * *"

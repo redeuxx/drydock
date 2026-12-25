@@ -54,20 +54,40 @@
       </div>
       <div class="grid gap-x-10 gap-y-2 py-5 first-of-type:pt-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div>
-          <label class="fieldset-legend" for="image-prune-day">Prune images</label>
+          <label class="fieldset-legend" for="image-prune-repeat">Prune images</label>
           <p id="image-prune-help" class="label block whitespace-normal">Removes images from every enabled host on a schedule, as <strong>Prune images</strong> on the <a class="link" href="/images">Images</a> page does. <strong>Untagged</strong> clears what updates leave behind. <strong>Every unused</strong> also removes tagged images no container uses, stopped ones included: images built on a host or loaded by a restore are gone for good. Going back to an older version then means pulling it again. A prune waits while a backup, restore, or update runs or an update is about to; a failure shows in the notifications. Scheduling one needs your password from the last 10 minutes.</p>
         </div>
-        <div class="flex flex-col gap-2">
-          <select id="image-prune-day" class="select w-full" name="image_prune_day" aria-describedby="image-prune-help">
-            {% for value, label in prune_days %}<option value="{{ value }}"{% if value == prune_day %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        <div class="flex flex-col gap-2" data-schedule-row>
+          <select id="image-prune-repeat" class="select w-full" name="image_prune_repeat" data-repeat aria-describedby="image-prune-help">
+            {% for value, label in prune_repeats.items() %}<option value="{{ value }}"{% if value == prune.repeat %} selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
-          <label class="label text-sm" for="image-prune-time">At ({{ tz }})</label>
-          <input id="image-prune-time" type="time" class="input w-full" name="image_prune_time" value="{{ prune_time }}" required>
-          <label class="label text-sm" for="image-prune-mode">Which images</label>
-          <select id="image-prune-mode" class="select w-full" name="image_prune_mode">
-            <option value="dangling"{% if prune_mode == "dangling" %} selected{% endif %}>Untagged</option>
-            <option value="unused"{% if prune_mode == "unused" %} selected{% endif %}>Every unused</option>
-          </select>
+          <div class="flex-wrap gap-1" data-show="days" role="group" aria-label="Days to prune images on">
+            {% for day, name in sched.WEEK %}<input type="checkbox" class="btn btn-sm w-14" name="image_prune_days" value="{{ day }}" aria-label="{{ name }}"{% if day in prune.row.days %} checked{% endif %}>{% endfor %}
+          </div>
+          <div class="items-center gap-2" data-show="weekly">
+            <label for="image-prune-weekday" class="w-24 text-sm">On</label>
+            <select id="image-prune-weekday" class="select flex-1" name="image_prune_weekday">
+              {% for day, name in sched.WEEK %}<option value="{{ day }}"{% if day == (prune.row.days[0] if prune.repeat == "weekly" and prune.row.days else 0) %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="items-center gap-2" data-show="monthly">
+            <label for="image-prune-dom" class="w-24 text-sm">On day</label>
+            <select id="image-prune-dom" class="select flex-1" name="image_prune_dom">
+              {% for d in sched.MONTH_DAYS %}<option value="{{ d }}"{% if prune.row.dom == d|string %} selected{% endif %}>{{ d }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="items-center gap-2" data-show="daily days weekly monthly">
+            <label for="image-prune-time" class="w-24 text-sm">At</label>
+            <input id="image-prune-time" type="time" class="input flex-1" name="image_prune_time" value="{{ prune.row.time }}" step="60" aria-describedby="image-prune-zone">
+          </div>
+          <p id="image-prune-zone" class="text-sm opacity-70" data-show="daily days weekly monthly">Time zone: {{ tz }}</p>
+          <div class="items-center gap-2" data-show="daily days weekly monthly">
+            <label for="image-prune-mode" class="w-24 text-sm">Images</label>
+            <select id="image-prune-mode" class="select flex-1" name="image_prune_mode">
+              <option value="dangling"{% if prune.mode == "dangling" %} selected{% endif %}>Untagged</option>
+              <option value="unused"{% if prune.mode == "unused" %} selected{% endif %}>Every unused</option>
+            </select>
+          </div>
           {% if prune_next %}<p class="text-sm opacity-70">Next prune: {{ prune_next|stamp(False) }}</p>{% endif %}
         </div>
       </div>

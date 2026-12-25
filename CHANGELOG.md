@@ -24,7 +24,7 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - An IPv6 address works in `DRYDOCK_BASE_URL`.
 
 ### New features
-- Prune images on a schedule: every day or once a week, on every enabled host, untagged images or every unused one. Off by default (**Admin > Settings**).
+- Prune images on a schedule: every day, on chosen days, weekly, or monthly, on every enabled host, untagged images or every unused one. Off by default (**Admin > Settings**).
 
 ### Improvements
 - Opening the notification bell marks its notifications as read. What came after the page was loaded stays unread.

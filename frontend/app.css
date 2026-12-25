@@ -396,10 +396,13 @@ h1.card-title {
   --badge-color: var(--color-base-content);
 }
 
-/* A schedule row shows the fields of its kind of repeat: data-show lists the kinds. */
+/* A schedule row shows the fields of its kind of repeat: data-show lists the kinds. The
+   settings page's image prune has kinds of its own: daily and weekly. */
 [data-schedule-row] [data-show] {
   display: none;
 }
+[data-schedule-row]:has([data-repeat] option[value="daily"]:checked) [data-show~="daily"],
+[data-schedule-row]:has([data-repeat] option[value="weekly"]:checked) [data-show~="weekly"],
 [data-schedule-row]:has([data-repeat] option[value="days"]:checked) [data-show~="days"],
 [data-schedule-row]:has([data-repeat] option[value="hours"]:checked) [data-show~="hours"],
 [data-schedule-row]:has([data-repeat] option[value="monthly"]:checked) [data-show~="monthly"],

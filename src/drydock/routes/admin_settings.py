@@ -8,6 +8,7 @@ with it restores them. Each reveal is audited; no GET request ever returns it.
 
 import base64
 import re
+from dataclasses import dataclass
 from typing import Annotated
 
 import anyio.from_thread
@@ -19,13 +20,16 @@ from sqlalchemy.orm import Session
 from drydock import audit
 from drydock.db import get_db
 from drydock.hosts.images import PRUNES
+from drydock.jobs.scheduler import CronError
 from drydock.models import (
     SECURITY_SCAN_HOURS,
     UPDATE_CHECK_HOURS,
     Installation,
     NotificationTarget,
 )
+from drydock.routes import schedule_rows
 from drydock.routes.auth import FormStr, client_ip
+from drydock.routes.schedule_rows import Row
 from drydock.security.rbac import Role, has_recent_auth, require_recent_auth, require_role
 from drydock.security.sessions import Auth
 from drydock.templating import is_htmx, render, see_other
@@ -33,40 +37,43 @@ from drydock.templating import is_htmx, render, see_other
 router = APIRouter()
 
 Admin = Annotated[Auth, Depends(require_role(Role.admin))]
-# When the image prune runs: the form's value (cron's day of the week) and its name.
-PRUNE_DAYS = (
-    ("off", "Never"),
-    ("*", "Every day"),
-    ("1", "Every Monday"),
-    ("2", "Every Tuesday"),
-    ("3", "Every Wednesday"),
-    ("4", "Every Thursday"),
-    ("5", "Every Friday"),
-    ("6", "Every Saturday"),
-    ("0", "Every Sunday"),
-)
-PRUNE_TIME = "04:30"  # what the form offers until one is saved
-TIME_RE = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
+PRUNE_REPEATS = {
+    "off": "Never",
+    "daily": "Every day",
+    "days": "On specific days",
+    "weekly": "Once a week",
+    "monthly": "Once a month",
+}
 Superadmin = Annotated[Auth, Depends(require_role(Role.superadmin))]
 
 
-def prune_cron(day: str, at: str) -> str | None:
-    """The image prune's cron expression, None for never. ValueError when either is wrong."""
-    if day == "off":
-        return None
-    found = TIME_RE.fullmatch(at)
-    if found is None or day not in dict(PRUNE_DAYS):
-        raise ValueError(at)
-    return f"{int(found[2])} {int(found[1])} * * {day}"
+@dataclass
+class PruneForm:
+    """The image prune as the form shows it. The schedule is a row of the job forms'
+    schedule (routes/schedule_rows.py): daily, days and weekly are its days of the week."""
 
+    repeat: str
+    row: Row
+    mode: str
 
-def prune_choice(cron: str | None) -> tuple[str, str]:
-    """(day, time) of prune_cron's expression, as the form shows them; never for any other
-    (edited by hand)."""
-    found = re.fullmatch(r"([0-9]{1,2}) ([0-9]{1,2}) \* \* ([0-6*])", cron or "")
-    if found is None:
-        return "off", PRUNE_TIME
-    return found[3], f"{int(found[2]):02d}:{int(found[1]):02d}"
+    @classmethod
+    def of(cls, cron: str | None, mode: str) -> PruneForm:
+        """A stored schedule; never for one no choice can show (edited by hand)."""
+        row = Row.of(cron or "")
+        repeat = {"days": "days", "monthly": "monthly"}.get(row.repeat, "off")
+        if repeat == "off":
+            return cls("off", Row(days=[], time="04:30"), mode)
+        if repeat == "days" and len(row.days) in (1, 7):
+            repeat = "weekly" if len(row.days) == 1 else "daily"
+        return cls(repeat, row, mode)
+
+    def cron(self) -> str | None:
+        """The crontab line to store, None for never. CronError when a choice is wrong."""
+        if self.mode not in PRUNES:
+            raise CronError("Choose which images to prune.")
+        if self.repeat not in PRUNE_REPEATS:
+            raise CronError("Choose how often to prune images.")
+        return None if self.repeat == "off" else self.row.line()
 
 
 def settings_page(
@@ -78,13 +85,14 @@ def settings_page(
     status_code: int = 200,
     secret_keys: list[str] | None = None,
     saved: bool = False,
+    prune: PruneForm | None = None,
 ) -> Response:
+    """prune: what a refused form chose, shown again instead of what is stored."""
     targets = db.execute(
         select(NotificationTarget.id, NotificationTarget.name, NotificationTarget.enabled).order_by(
             NotificationTarget.name
         )
     ).all()
-    prune_day, prune_time = prune_choice(row.image_prune_cron)
     return render(
         request,
         "settings.html",
@@ -96,10 +104,9 @@ def settings_page(
         scan_choices=SECURITY_SCAN_HOURS,
         targets=targets,
         security_target_id=row.security_target_id,
-        prune_days=PRUNE_DAYS,
-        prune_day=prune_day,
-        prune_time=prune_time,
-        prune_mode=row.image_prune_mode,
+        prune=prune or PruneForm.of(row.image_prune_cron, row.image_prune_mode),
+        prune_repeats=PRUNE_REPEATS,
+        sched=schedule_rows,
         prune_next=request.app.state.scheduler.next_prune_time(),
         tz=request.app.state.settings.tz,
         errors=errors,
@@ -125,7 +132,10 @@ def settings_submit(
     update_check_hours: FormStr = "",
     security_scan_hours: FormStr = "",
     security_target_id: Annotated[str | None, Form()] = None,
-    image_prune_day: FormStr = "",
+    image_prune_repeat: FormStr = "",
+    image_prune_days: Annotated[list[str] | None, Form()] = None,
+    image_prune_weekday: FormStr = "",
+    image_prune_dom: FormStr = "",
     image_prune_time: FormStr = "",
     image_prune_mode: FormStr = "",
     db: Session = Depends(get_db),
@@ -159,16 +169,27 @@ def settings_submit(
             )
         target = found.id
     cron, mode = row.image_prune_cron, row.image_prune_mode
-    if image_prune_day:
-        mode = image_prune_mode or mode
+    if image_prune_repeat:
+        ticked = {
+            "daily": list("0123456"),
+            "weekly": [image_prune_weekday],
+        }.get(image_prune_repeat, image_prune_days or [])
+        sent = PruneForm(
+            image_prune_repeat,
+            Row(
+                "monthly" if image_prune_repeat == "monthly" else "days",
+                sorted(int(day) for day in set(ticked) if day in tuple("0123456")),
+                image_prune_time,
+                dom=image_prune_dom,
+            ),
+            image_prune_mode or mode,
+        )
         try:
-            cron = prune_cron(image_prune_day, image_prune_time)
-        except ValueError:
-            mode = ""
-        if mode not in PRUNES:
+            cron, mode = sent.cron(), sent.mode
+        except CronError as exc:
             db.rollback()
-            errors = ["Choose when to prune images, a time such as 04:30, and which ones."]
-            return settings_page(request, auth, db, row, errors, 422)
+            errors = [f"Prune images: {exc}"]
+            return settings_page(request, auth, db, row, errors, 422, prune=sent)
     prune_was = (row.image_prune_cron, row.image_prune_mode)
     prune_changed = (cron, mode) != prune_was
     if prune_changed and cron is not None and not has_recent_auth(auth):
