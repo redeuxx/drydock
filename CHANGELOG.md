@@ -9,6 +9,7 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - Viewers and operators no longer see the address in an SSH host's connection error: not on the host's containers page, the Images page, or a run's page, nor after an action on containers. Runs from before the upgrade keep the text they have.
 
 ### Fixes
+- A backup no longer fails when Docker takes over a minute to start sending an image: drydock waits up to 10 minutes for the next part of an answer during a run.
 - A backup fails when Docker sends only part of a volume, bind mount, or image, instead of ending as done with an archive a restore refuses. Sockets, FIFOs, and device files are left out with a line in the run log; one of them made the whole archive impossible to restore.
 - An image whose tag has moved to a newer one is saved itself, not the newer image under its name. An image scope backup fails when the image is gone. Backups of images made while the tag pointed elsewhere hold the wrong image: back those containers up again.
 - An update keeps the command of a container that has its own entrypoint.

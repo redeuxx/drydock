@@ -8,9 +8,10 @@ refused because container create accepts multiple networks only from 1.44 on.
 docker-py is blocking. Every call from async code goes through run_blocking().
 """
 
+import contextlib
 import functools
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -25,7 +26,11 @@ MIN_API_VERSION = "1.44"
 MAX_API_VERSION = "1.56"
 ALLOWED_SCHEMES = ("unix", "tcp", "http", "https")
 VERSION_TIMEOUT = 10
-DEFAULT_TIMEOUT = 60
+# Seconds the daemon may take to send the next part of an answer. An image export sends
+# nothing until the daemon has prepared the image, over a minute on a busy host. Pages and
+# polls pass a shorter one. A vanished SSH host fails sooner, by the tunnel's keepalives.
+DEFAULT_TIMEOUT = 600
+SHORT_TIMEOUT = 60  # where others wait for the answer: starting containers again, listings
 API_VERSION_RE = re.compile(r"(\d{1,3})\.(\d{1,3})")
 EXEC_START_RE = re.compile(r"/exec/[^/]+/start$")
 
@@ -95,6 +100,21 @@ def share_connections(api: docker.APIClient, timeout: float) -> None:
     if isinstance(adapter, UnixHTTPAdapter):
         api.mount("http+docker://", OnePoolAdapter(adapter.socket_path, timeout))
         adapter.close()
+
+
+@contextlib.contextmanager
+def short_waits(api: Any) -> Iterator[None]:
+    """Caps the timeout of the calls made inside at SHORT_TIMEOUT. The client must not be
+    in use by another thread. docker-py reads api.timeout anew for each call."""
+    before = getattr(api, "timeout", None)
+    if before is None:  # no limit set, or a stand-in without one
+        yield
+        return
+    api.timeout = min(before, SHORT_TIMEOUT)
+    try:
+        yield
+    finally:
+        api.timeout = before
 
 
 @dataclass

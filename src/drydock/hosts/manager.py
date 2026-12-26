@@ -222,7 +222,7 @@ class HostManager:
             except HostUnavailable:
                 continue
             try:
-                handle = await client.connect(url)
+                handle = await client.connect(url, client.SHORT_TIMEOUT)
             except client.DockerUnavailable as exc:
                 log.warning("Host %s: %s", host.id, exc)
                 continue
@@ -260,7 +260,7 @@ class HostManager:
         """Records the negotiated API version and, at startup, reaps orphaned helpers."""
         try:
             try:
-                handle = await client.connect(url)
+                handle = await client.connect(url, client.SHORT_TIMEOUT)
             except client.DockerUnavailable as exc:
                 log.warning("Host %s: %s", host_id, exc)
                 return

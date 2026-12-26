@@ -419,6 +419,21 @@ async def test_pause_list_is_written_before_the_first_pause(admin: Browser, daem
     assert "Pausing container app." in text and "Unpaused container app." in text
 
 
+@pytest.mark.parametrize("mode", ["stop", "pause"])
+async def test_a_hung_state_change_does_not_hold_the_rest_for_the_long_timeout(
+    admin: Browser, daemon: Daemon, mode: str
+) -> None:
+    daemon.add(*standard())
+    daemon.timeout = docker_client.DEFAULT_TIMEOUT
+    job_id, _ = await stack_job(admin, mode=mode)
+    limits: list[int] = []
+    daemon.on_call = lambda op, name: limits.append(daemon.timeout)
+    run_id = await run(admin, job_id)
+    assert run_row(admin, run_id)["status"] == "done", log_text(admin, run_id)
+    assert limits == [docker_client.SHORT_TIMEOUT] * 6  # down and up again
+    assert daemon.timeout == docker_client.DEFAULT_TIMEOUT  # for the image export after it
+
+
 async def test_live_mode_makes_no_state_calls(admin: Browser, daemon: Daemon) -> None:
     daemon.add(*standard())
     job_id, _ = await stack_job(admin, mode="live")
@@ -1408,8 +1423,10 @@ async def test_recovery_keeps_trying_while_the_host_is_unreachable(
     )
     daemon.add(box("s1", running=False), box("p1", paused=True))
     reachable = threading.Event()
+    limits: set[float] = set()
 
-    def open_client(url: str, timeout: int = 60) -> Handle:
+    def open_client(url: str, timeout: float = docker_client.DEFAULT_TIMEOUT) -> Handle:
+        limits.add(timeout)
         if not reachable.is_set():
             raise docker_client.DockerUnavailable("Connection refused.")
         return Handle(daemon)
@@ -1436,6 +1453,7 @@ async def test_recovery_keeps_trying_while_the_host_is_unreachable(
             "the locks released",
         )
     assert daemon.state_calls() == [("unpause", "p1"), ("start", "s1")]
+    assert docker_client.DEFAULT_TIMEOUT not in limits  # one that hangs must not hold the rest
     text = log_text(browser, run_id)
     assert text.count("Recovery could not reach the host to start s1: Connection refused.") == 1
 

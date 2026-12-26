@@ -63,7 +63,6 @@ GRYPE = "/opt/grype/grype"
 SEVERITIES = ("critical", "high", "medium", "low", "unknown")  # worst first
 FIRST_PASS = 600  # seconds after start: not in the way of startup recovery
 LOOP_EVERY = 300
-EXPORT_TIMEOUT = 600  # seconds the daemon may take to send the next part of an image
 DB_TIMEOUT = 15 * 60
 SCAN_TIMEOUT = 30 * 60
 SPARE_BYTES = 1 << 30  # left free on the staging disk during a scan
@@ -629,7 +628,7 @@ class Scanner:
         for host in hosts:
             try:
                 urls[host.id] = self._hosts.docker_url(host)
-                with client.open_client(urls[host.id]) as handle:
+                with client.open_client(urls[host.id], client.SHORT_TIMEOUT) as handle:
                     images = in_use(handle.client.api.containers(all=True), self._hosts.instance_id)
                 rows = self._record(host.id, images)
             except Exception as exc:  # unreachable, or deleted meanwhile: the next pass
@@ -818,7 +817,7 @@ class Scanner:
         self._tools.work.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix="scan-", dir=self._tools.work))
         try:
-            with client.open_client(url, EXPORT_TIMEOUT) as handle:
+            with client.open_client(url) as handle:
                 api = handle.client.api
                 size = int(api.inspect_image(row.image_id).get("Size") or 0)
                 path = export(api, row.image_id, size, tmp, self._stop)

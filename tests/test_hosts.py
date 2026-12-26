@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import asyncssh
@@ -24,6 +25,7 @@ import requests
 
 from drydock.config import ConfigError, Settings
 from drydock.crypto import Crypto
+from drydock.engine import capture
 from drydock.hosts import client as docker_client
 from drydock.hosts import helper, ssh
 from drydock.hosts.manager import HostManager, HostUnavailable
@@ -198,6 +200,34 @@ def test_requests_share_one_connection_but_a_started_exec_does_not(tmp_path: Pat
         assert adapter.get_connection(f"{base}/exec/abc/json") is shared
         assert adapter.get_connection(f"{base}/exec/abc/start") is not shared
         assert adapter.timeout == docker_client.DEFAULT_TIMEOUT
+
+
+def test_an_image_export_waits_longer_than_a_restart(tmp_path: Path, monkeypatch) -> None:
+    """The daemon sends nothing while it prepares an image: a minute was too short."""
+    with (
+        FakeDaemon(tmp_path / "d.sock", version("1.56")).serving() as daemon,
+        docker_client.open_client(daemon.url) as handle,
+    ):
+        api = handle.client.api
+        sent: list[float] = []
+        send = api.send
+
+        def record(request, **kwargs):
+            sent.append(kwargs["timeout"])
+            return send(request, **kwargs)
+
+        monkeypatch.setattr(api, "send", record)
+        entry = SimpleNamespace(
+            id="sha256:1", refs=["web:1"], os="linux", architecture="amd64", variant=None
+        )
+        with pytest.raises(docker.errors.NotFound):  # the fake daemon has no images
+            list(capture.image_stream(api, entry, "1.56"))
+        with docker_client.short_waits(api), pytest.raises(docker.errors.NotFound):
+            api.inspect_container("web")
+        with pytest.raises(docker.errors.NotFound):
+            api.inspect_container("web")
+    # The cap holds inside short_waits only.
+    assert sent == [600, 60, 600]
 
 
 # STATIC CHECKS

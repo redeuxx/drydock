@@ -1533,7 +1533,8 @@ class Dispatcher:
             try:
                 if cancel.is_set() and paused:
                     note(run_log, "Cancelled. Unpausing the paused containers again.")
-                unpause_failed = unpause(api, list(reversed(paused)), run_log)
+                with docker_client.short_waits(api):
+                    unpause_failed = unpause(api, list(reversed(paused)), run_log)
             finally:
                 try:
                     if cancel.is_set() and stopped:
@@ -1541,7 +1542,8 @@ class Dispatcher:
                     starting = list(reversed(stopped))
                     if cancel.is_set():  # a cancel never waits for health
                         starting = [replace(t, wait_for=()) for t in starting]
-                    restart_failed = restart(api, starting, run_log, cancel=cancel)
+                    with docker_client.short_waits(api):  # one that hangs must not hold the rest
+                        restart_failed = restart(api, starting, run_log, cancel=cancel)
                 finally:
                     if to_pause:
                         self._set_paused(
@@ -1571,13 +1573,15 @@ class Dispatcher:
                     raise Cancelled("The run was cancelled.")
                 run_log(f"Stopping container {target.name}.")
                 stopped.append(target)  # first: a stop that fails or times out may still stop it
-                api.stop(target.id, timeout=target.stop_timeout)
+                with docker_client.short_waits(api):  # docker-py adds the stop timeout
+                    api.stop(target.id, timeout=target.stop_timeout)
             for target in reversed(to_pause):
                 if cancel.is_set():
                     raise Cancelled("The run was cancelled.")
                 run_log(f"Pausing container {target.name}.")
                 paused.append(target)
-                api.pause(target.id)
+                with docker_client.short_waits(api):
+                    api.pause(target.id)
             if mode == "live":
                 run_log(
                     "Live mode: the data is read while the containers run, so the backup is "
@@ -2285,7 +2289,10 @@ class Dispatcher:
                 return None, error
             try:
                 url = self._docker_url(host)
-                return await run_blocking(docker_client.open_client, url), error
+                handle = await run_blocking(
+                    docker_client.open_client, url, docker_client.SHORT_TIMEOUT
+                )
+                return handle, error
             except (HostUnavailable, docker_client.DockerUnavailable) as exc:
                 error = str(exc)
                 if self._closing or time.monotonic() > deadline:
@@ -2545,7 +2552,8 @@ class Dispatcher:
             try:
                 if host is None:
                     raise HostUnavailable("The host no longer exists.")
-                with docker_client.open_client(self._docker_url(host)) as handle:
+                url = self._docker_url(host)
+                with docker_client.open_client(url, docker_client.SHORT_TIMEOUT) as handle:
                     unpause(handle.client.api, to_unpause.get(host_id, []), run_log)
                     restart(handle.client.api, to_start.get(host_id, []), run_log)
             except SAFE_ERRORS as exc:
