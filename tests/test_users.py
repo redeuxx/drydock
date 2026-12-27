@@ -1,11 +1,16 @@
 import json
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from drydock.db import make_engine
 from drydock.models import utcnow
 from tests.conftest import PASSWORD, Browser, add_user, sqlite_ts
+from tests.test_restore_schema import alembic_to
 
 pytestmark = pytest.mark.anyio
 
@@ -218,6 +223,75 @@ async def test_user_audit_events_name_the_user(admin: Browser) -> None:
     assert (await admin.post("/users/1/role", {"role": "viewer"})).status_code == 409
     denied = json.loads(last_audit(admin, "user.role")[3])
     assert denied == {"username": "admin", "reason": "last superadmin"}
+
+
+async def test_the_list_shows_when_each_user_was_last_active(admin: Browser) -> None:
+    def last_active() -> str:
+        return admin.sql("SELECT last_active_at FROM users WHERE username = 'admin'")[0][0]
+
+    for name, age in (("bob", timedelta(hours=3, minutes=5)), ("eve", timedelta(days=2, hours=1))):
+        await add_user(admin, name, "viewer")
+        admin.sql(
+            "UPDATE users SET last_active_at = ? WHERE username = ?",
+            (sqlite_ts(utcnow() - age), name),
+        )
+    await add_user(admin, "new", "viewer")
+    earlier = sqlite_ts(utcnow() - timedelta(hours=5))
+    admin.sql("UPDATE users SET last_active_at = ? WHERE username = 'admin'", (earlier,))
+    # A background poll is not the user being active.
+    await admin.get("/users", headers={"X-Drydock-Poll": "1"})
+    assert last_active() == earlier
+    page = (await admin.get("/users")).text
+    assert last_active() > earlier
+    for text in ("in the past hour", "3 hours ago", "2 days ago", "never"):
+        assert page.count(f">{text}</td>") == 1, text
+    # Logging out deletes the session, not this.
+    seen = last_active()
+    await admin.post("/logout")
+    assert admin.sql("SELECT COUNT(*) FROM sessions") == [(0,)] and last_active() >= seen
+
+
+def test_the_migration_fills_last_active_from_sessions_and_logins(tmp_path: Path) -> None:
+    path = tmp_path / "drydock.db"
+    engine = make_engine(path)
+    try:
+        alembic_to(engine, "0025")
+        with closing(sqlite3.connect(path)) as conn, conn:
+            for i, name in enumerate(("session", "Login", "renewed", "never"), 1):
+                conn.execute(
+                    "INSERT INTO users (id, username, password_hash, role, disabled, created_at)"
+                    " VALUES (?, ?, 'x', 10, 0, '2026-12-10 00:00:00.000000')",
+                    (i, name),
+                )
+            conn.execute(
+                "INSERT INTO sessions (token_sha256, user_id, csrf_token, created_at,"
+                " last_seen_at, expires_at) VALUES ('t', 1, 'x', '2026-12-20 08:00:00.000000',"
+                " '2026-12-20 09:00:00.000000', '2026-12-20 20:00:00.000000')"
+            )
+            for actor, ts, outcome in (
+                ("session", "2026-12-20 08:00:00.000000", "success"),
+                ("login", "2026-12-15 08:00:00.000000", "success"),
+                ("login", "2026-12-16 08:00:00.000000", "failure"),
+                ("renewed", "2026-12-01 08:00:00.000000", "success"),  # an older account's
+            ):
+                conn.execute(
+                    "INSERT INTO audit_events (ts, actor, action, outcome, details)"
+                    " VALUES (?, ?, 'auth.login', ?, '{}')",
+                    (ts, actor, outcome),
+                )
+        alembic_to(engine, "head")
+        with closing(sqlite3.connect(path)) as conn:
+            assert dict(conn.execute("SELECT username, last_active_at FROM users")) == {
+                "session": "2026-12-20 09:00:00.000000",
+                "Login": "2026-12-15 08:00:00.000000",
+                "renewed": None,
+                "never": None,
+            }
+        alembic_to(engine, "0025", down=True)
+        with closing(sqlite3.connect(path)) as conn:
+            assert "last_active_at" not in [r[1] for r in conn.execute("PRAGMA table_info(users)")]
+    finally:
+        engine.dispose()
 
 
 async def test_delete_user(admin: Browser) -> None:

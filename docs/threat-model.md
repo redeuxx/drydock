@@ -130,7 +130,7 @@ Drydock backs up and restores containers on Docker hosts it reaches through a so
 ### T8. Side effects from GET requests
 
 **Threat:** a link, prefetch or image tag changes state, which CSRF checks do not cover.
-**Defence:** GET routes write nothing except `sessions.last_seen_at`. The only exception is the OAuth callback, guarded by a single-use state bound to the user.
+**Defence:** GET routes write nothing except `sessions.last_seen_at` and `users.last_active_at`. The only exception is the OAuth callback, guarded by a single-use state bound to the user.
 **Tests:**
 - `tests/test_routes.py::test_get_routes_write_nothing_but_last_seen`
 - `tests/test_routes.py::test_restore_plan_page_writes_nothing_in_any_state`

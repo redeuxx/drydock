@@ -129,6 +129,13 @@ def ago(value: datetime | None) -> str:
     return "just now"
 
 
+def active(value: datetime | None) -> str:
+    """When a user was last active, to the hour: "in the past hour", "3 hours ago"."""
+    if value is None:
+        return "never"
+    return "in the past hour" if utcnow() - value < timedelta(hours=1) else ago(value)
+
+
 def duration(value: timedelta | None) -> str:
     """How long something took: "45 s", "4 min 12 s", "2 h 5 min"."""
     if value is None:
@@ -160,6 +167,7 @@ env.globals.update(Role=Role, htmx_config=HTMX_CONFIG)
 env.filters["advisory"] = advisory
 env.filters["filesize"] = filesize
 env.filters["ago"] = ago
+env.filters["active"] = active
 env.filters["stamp"] = stamp
 env.filters["logtimes"] = logtimes
 env.filters["duration"] = duration

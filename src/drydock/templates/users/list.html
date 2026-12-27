@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import role_badge, status_badge %}
+{% from "_macros.html" import role_badge, status_badge, when %}
 {% block title %}Users{% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -8,13 +8,14 @@
 </div>
 <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
   <table class="table">
-    <thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Status</th></tr></thead>
+    <thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last active</th></tr></thead>
     <tbody>
       {% for user in users %}
       <tr>
         <td><a class="link" href="/users/{{ user.id }}">{{ user.username }}</a></td>
         <td>{{ role_badge(user.role) }}</td>
         <td>{{ status_badge(user.disabled) }}</td>
+        <td class="whitespace-nowrap" title="{{ when(user.last_active_at) }}">{{ user.last_active_at|active }}</td>
       </tr>
       {% endfor %}
     </tbody>

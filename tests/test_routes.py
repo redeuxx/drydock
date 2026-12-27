@@ -69,7 +69,8 @@ DRIVE_FORM = {
 
 # Reachable without a session. Everything else requires one.
 PUBLIC = {"/setup", "/login", "/healthz"}
-# GET routes allowed to write something other than sessions.last_seen_at, with their guard.
+# GET routes allowed to write something other than sessions.last_seen_at and
+# users.last_active_at, with their guard.
 GET_WRITE_EXEMPTIONS: dict[str, str] = {
     "/storage/oauth/callback": "the single-use, user-bound OAuth state (storage.gdrive_oauth)",
 }
@@ -373,6 +374,8 @@ def snapshot(browser: Browser) -> dict[str, list[tuple]]:
             columns = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
             if table == "sessions":
                 columns.remove("last_seen_at")
+            if table == "users":
+                columns.remove("last_active_at")
             result[table] = conn.execute(
                 f"SELECT {', '.join(columns)} FROM {table} ORDER BY 1"  # noqa: S608
             ).fetchall()

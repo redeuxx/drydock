@@ -45,6 +45,7 @@ def token_hash(token: str) -> str:
 def create(db: Session, user: User, ip: str | None) -> str:
     """Adds a fresh session for user and returns the raw token for the cookie."""
     now = utcnow()
+    user.last_active_at = now
     token = secrets.token_urlsafe(32)
     db.add(
         UserSession(
@@ -101,7 +102,8 @@ def clear_cookie(response: Response, settings: Settings) -> None:
 
 
 def load_auth(request: Request, db: Session = Depends(get_db)) -> Auth:
-    """Resolves the session cookie. The only write is the last_seen_at bump."""
+    """Resolves the session cookie. The only writes are the last_seen_at and
+    last_active_at bumps."""
     token = request.cookies.get(cookie_name(request.app.state.settings))
     if not token or not TOKEN_RE.fullmatch(token):
         raise LoginRequired
@@ -122,7 +124,7 @@ def load_auth(request: Request, db: Session = Depends(get_db)) -> Auth:
     # active: it must not keep an idle session alive. Sending the header can only shorten
     # one's own session.
     if request.headers.get(POLL_HEADER) != "1":
-        session.last_seen_at = now
+        session.last_seen_at = user.last_active_at = now
     db.commit()
     auth = Auth(user=user, session=session)
     request.state.auth = auth  # lets error pages keep the logged-in header

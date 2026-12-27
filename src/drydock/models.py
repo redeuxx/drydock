@@ -55,6 +55,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     # The bell's notifications up to here are read (drydock.feed).
     feed_read_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    # The last request that was not a background poll (security/sessions.py). Kept here
+    # because sessions are deleted on logout and expiry.
+    last_active_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     # The dashboard's Hosts section starts collapsed (set on the account page).
     hosts_collapsed: Mapped[bool] = mapped_column(default=False, server_default=false())
 
