@@ -720,9 +720,10 @@ async def test_drydock_killed_mid_backup(
 
 def kept_state(settings: Settings) -> dict[str, list[tuple]]:
     """What a restart must leave alone. Runs and sessions change, and so does when a
-    host was last reached."""
+    host was last reached or a user last active."""
     tables = {
-        "users": "*",
+        "users": "id, username, password_hash, role, disabled, created_at, feed_read_at,"
+        " hosts_collapsed",
         "installation": "*",
         "hosts": "id, name, kind, docker_url, enabled",
         "storage_targets": "*",
