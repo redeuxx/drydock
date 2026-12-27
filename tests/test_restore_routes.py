@@ -485,6 +485,27 @@ async def test_operator_cannot_restore_or_cancel_restores(admin: Browser, fakes:
     assert name in page.text and "/restore/runs/" not in page.text
 
 
+async def test_only_an_admin_dismisses_a_failed_restore(admin: Browser) -> None:
+    for kind in ("restore", "update"):
+        admin.sql(
+            "INSERT INTO runs (job_id, kind, status, stopped_containers_json, created_at)"
+            " VALUES (NULL, ?, 'failed', '[]', datetime('now'))",
+            (kind,),
+        )
+    ids = dict(admin.sql("SELECT kind, id FROM runs"))
+    restore, update = (f"/runs/{ids[kind]}/dismiss" for kind in ("restore", "update"))
+    page = (await admin.get("/")).text
+    assert f'action="{restore}"' in page and f'action="{update}"' in page
+    await login_as(admin, "olga", "operator")
+    page = (await admin.get("/")).text
+    assert f'action="{restore}"' not in page and f'action="{update}"' in page
+    assert (await admin.post(restore)).status_code == 403
+    assert audits(admin, "run.dismiss") == ["denied"]
+    assert (await admin.post(update)).status_code == 303
+    page = (await admin.get("/")).text
+    assert f'href="/runs/{ids["restore"]}"' in page and f'href="/runs/{ids["update"]}"' not in page
+
+
 async def test_restore_routes_refuse_other_runs(admin: Browser, fakes: Fakes) -> None:
     """A backup run's ID, or no run's, is not a restore: 404, and nothing is recorded."""
     host_id, _ = await ready(admin, fakes)

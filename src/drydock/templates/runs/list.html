@@ -3,13 +3,14 @@
 {% block title %}Runs{% endblock %}
 {% block content %}
 <h1 class="mb-4 text-2xl font-semibold">Runs</h1>
-<form method="get" action="/runs" class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Filter runs by status">
+<form method="get" action="/runs" class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Filter runs">
   <span class="text-sm opacity-70">Status</span>
   {% for status in statuses %}
   <label class="flex items-center gap-1 text-sm"><input type="checkbox" class="checkbox checkbox-sm" name="status" value="{{ status }}"{% if status in chosen %} checked{% endif %}> {{ status|replace("_", " ") }}</label>
   {% endfor %}
+  {% if days %}<label class="flex items-center gap-1 text-sm"><input type="checkbox" class="checkbox checkbox-sm" name="days" value="{{ days }}" checked> last {{ days }} day{{ "" if days == 1 else "s" }} only</label>{% endif %}
   <button type="submit" class="btn btn-sm">Filter</button>
-  {% if chosen %}<a class="link text-sm" href="/runs">Show all</a>{% endif %}
+  {% if chosen or days %}<a class="link text-sm" href="/runs">Show all</a>{% endif %}
 </form>
 {# Fixed layout keeps the table inside the page: the short columns hold one truncated
    line (the full text in each cell's title), the job column wraps so its full name and an
@@ -52,7 +53,7 @@
         <td class="truncate max-md:hidden">{{ run.size|filesize }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="7">{% if chosen %}No run has these statuses.{% else %}No runs yet.{% endif %}</td></tr>
+      <tr><td colspan="7">{% if chosen or days %}No run matches this filter.{% else %}No runs yet.{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

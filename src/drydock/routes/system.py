@@ -119,7 +119,7 @@ def home(request: Request, auth: Viewer, db: Session = Depends(get_db)) -> Respo
     )
     failed = db.scalars(
         select(Run)
-        .where(Run.kind == "backup", Run.status.in_(("failed", "interrupted")))
+        .where(Run.status.in_(("failed", "interrupted")))
         .where(Run.created_at >= since, Run.dismissed_at.is_(None))
         .order_by(Run.id.desc())
         .limit(RECENT)
@@ -127,7 +127,7 @@ def home(request: Request, auth: Viewer, db: Session = Depends(get_db)) -> Respo
     failed_count = db.scalar(
         select(func.count())
         .select_from(Run)
-        .where(Run.kind == "backup", Run.status.in_(("failed", "interrupted")))
+        .where(Run.status.in_(("failed", "interrupted")))
         .where(Run.created_at >= since)
     )
     active = db.scalar(

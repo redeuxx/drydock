@@ -9,8 +9,8 @@
     <h2 id="failed-heading" class="card-title">Needs attention</h2>
     <ul class="flex flex-col gap-1 text-sm">
       {% for run in failed %}
-      <li class="flex flex-wrap items-center gap-x-2"><span><a class="link" href="/runs/{{ run.id }}">Run #{{ run.id }}</a> of {{ names.get(run.job_id, "a deleted job") }}{% if run.target_label %} ({{ run.target_label }}){% endif %} {{ run_status_badge(run.status) }} <span class="opacity-70">{{ run.created_at|ago }}{% if run.error %}: {{ run.error|truncate(120) }}{% endif %}</span></span>
-        {%- if auth.user.role >= Role.operator %}
+      <li class="flex flex-wrap items-center gap-x-2"><span><a class="link" href="/runs/{{ run.id }}">Run #{{ run.id }}</a> {% if run.kind == "update" %}(update of {{ run.target_label or "containers" }}){% elif run.kind == "restore" %}(restore{% if run.archive_name %} of <span class="break-all">{{ run.archive_name }}</span>{% endif %}){% else %}of {{ names.get(run.job_id, "a deleted job") }}{% if run.target_label %} ({{ run.target_label }}){% endif %}{% endif %} {{ run_status_badge(run.status) }} <span class="opacity-70">{{ run.created_at|ago }}{% if run.error %}: {{ run.error|truncate(120) }}{% endif %}</span></span>
+        {%- if auth.user.role >= (Role.admin if run.kind == "restore" else Role.operator) %}
         <form method="post" action="/runs/{{ run.id }}/dismiss" hx-post="/runs/{{ run.id }}/dismiss" hx-nonce="{{ csp_nonce }}" class="ml-auto">
           <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
           {{ submit("Dismiss", "btn-ghost btn-xs", "run #" ~ run.id) }}
@@ -29,8 +29,8 @@
   <a href="/runs?status=queued&amp;status=running" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
     <p class="opacity-70">Running or queued</p><p class="text-2xl font-semibold tabular-nums">{{ active }}</p><p class="text-xs opacity-70">runs now</p>
   </a>
-  <a href="/runs?status=failed&amp;status=interrupted" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
-    <p class="opacity-70">Failed, last {{ failure_days }} days</p><p class="text-2xl font-semibold tabular-nums{% if failed_count %} text-error{% endif %}">{{ failed_count }}</p><p class="text-xs opacity-70">backups that failed or were interrupted</p>
+  <a href="/runs?status=failed&amp;status=interrupted&amp;days={{ failure_days }}" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
+    <p class="opacity-70">Failed, last {{ failure_days }} days</p><p class="text-2xl font-semibold tabular-nums{% if failed_count %} text-error{% endif %}">{{ failed_count }}</p><p class="text-xs opacity-70">backups, updates, and restores that failed or were interrupted</p>
   </a>
   <a href="/backups" class="bg-base-100 px-4 py-3 transition-colors hover:bg-base-300/40">
     <p class="opacity-70">Backups</p><p class="text-2xl font-semibold tabular-nums">{{ backup_count }}</p><p class="text-xs opacity-70">{{ backup_bytes|filesize or "0 bytes" }} in the catalog</p>

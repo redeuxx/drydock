@@ -7,7 +7,8 @@ offset. Once the run has ended the answer is HX-Refresh, so the page reloads onc
 shows the final state without a poller. A finished run's page shows the end of its log.
 Logs are redacted when written (jobs.runlog).
 
-A run that ended can be dismissed from the dashboard (operators and up).
+A run that ended can be dismissed from the dashboard (operators and up; a restore, admins
+only).
 
 Restore runs (kind "restore") are cancelled by admins only; one awaiting confirmation is
 discarded through the same route. Their page warns, from the restore journal, about data
@@ -15,6 +16,7 @@ a failed restore may have left partial, about anything drydock could not remove 
 compose files it did not, or may not, have written.
 """
 
+from datetime import timedelta
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -173,15 +175,19 @@ def list_runs(
     auth: Viewer,
     before: int | None = Query(default=None, ge=1),
     status: list[str] = Query(default=[]),
+    days: int | None = Query(default=None, ge=1, le=365),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Newest first, optionally only some statuses (?status=failed&status=interrupted)."""
+    """Newest first, optionally only some statuses (?status=failed&status=interrupted) and
+    only runs created in the last days (?days=7, as the dashboard links it)."""
     chosen = [s for s in RUN_STATUSES if s in status]
     query = select(Run).order_by(Run.id.desc()).limit(PAGE_SIZE)
     if before is not None:
         query = query.where(Run.id < before)
     if chosen:
         query = query.where(Run.status.in_(chosen))
+    if days is not None:
+        query = query.where(Run.created_at >= utcnow() - timedelta(days=days))
     runs = list(db.scalars(query))
     next_before = runs[-1].id if len(runs) == PAGE_SIZE else None
     return render(
@@ -194,7 +200,10 @@ def list_runs(
         next_before=next_before,
         statuses=RUN_STATUSES,
         chosen=chosen,
-        filter_query=urlencode([("status", s) for s in chosen]),
+        days=days,
+        filter_query=urlencode(
+            [("status", s) for s in chosen] + ([("days", str(days))] if days else [])
+        ),
     )
 
 
@@ -324,8 +333,21 @@ def cancel_run(
 def dismiss_run(
     request: Request, run_id: int, auth: Operator, db: Session = Depends(get_db)
 ) -> Response:
-    """Takes an ended run off the dashboard's "Needs attention". The run and its log stay."""
+    """Takes an ended run off the dashboard's "Needs attention". The run and its log stay.
+    Restores are admin only, as for cancel."""
     run = get_run(db, run_id)
+    if run.kind == "restore" and auth.user.role < Role.admin:
+        audit.record(
+            db,
+            actor=auth.user.username,
+            action="run.dismiss",
+            target=f"run:{run.id}",
+            outcome="denied",
+            ip=client_ip(request),
+            details={"job_id": run.job_id, "status": run.status},
+        )
+        db.commit()
+        raise HTTPException(status_code=403, detail="Only an admin can dismiss a restore.")
     if run.status in OPEN_STATUSES:
         raise HTTPException(status_code=409, detail="This run has not ended.")
     if run.dismissed_at is None:

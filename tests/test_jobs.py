@@ -1039,13 +1039,37 @@ async def test_the_run_list_filters_by_status(admin: Browser) -> None:
             (status,),
         )
     ids = dict(admin.sql("SELECT status, id FROM runs"))
-    assert 'href="/runs?status=failed&amp;status=interrupted"' in (await admin.get("/")).text
+    home = (await admin.get("/")).text
+    assert 'href="/runs?status=failed&amp;status=interrupted&amp;days=7"' in home
     page = (await admin.get("/runs?status=failed&status=interrupted&status=bogus")).text
     assert f'href="/runs/{ids["failed"]}"' in page and f'href="/runs/{ids["interrupted"]}"' in page
     assert f'href="/runs/{ids["done"]}"' not in page
     assert 'value="failed" checked' in page and 'value="done" checked' not in page
     page = (await admin.get("/runs")).text
     assert all(f'href="/runs/{run_id}"' in page for run_id in ids.values())
+
+
+async def test_the_failure_count_matches_the_runs_it_links_to(admin: Browser) -> None:
+    for kind, label, archive, age in (
+        ("backup", None, None, "-1 day"),
+        ("update", "stack immich", None, "-2 days"),
+        ("restore", None, "web.tar.zst.age", "-3 days"),
+        ("update", "stack paperless", None, "-8 days"),
+    ):
+        admin.sql(
+            "INSERT INTO runs (job_id, kind, status, stopped_containers_json, target_label,"
+            " archive_name, created_at) VALUES (NULL, ?, 'failed', '[]', ?, ?, datetime('now', ?))",
+            (kind, label, archive, age),
+        )
+    home = (await admin.get("/")).text
+    assert 'text-error">3</p>' in home
+    assert "(update of stack immich)" in home and "stack paperless" not in home
+    assert "(restore of" in home and "web.tar.zst.age" in home
+    page = (await admin.get("/runs?status=failed&status=interrupted&days=7")).text
+    assert page.count('href="/runs/') == 3 and "stack paperless" not in page
+    assert 'name="days" value="7" checked' in page
+    assert "stack paperless" in (await admin.get("/runs?status=failed")).text
+    assert (await admin.get("/runs?days=0")).status_code == 422
 
 
 async def test_a_jobs_target_runs_are_one_job_run(admin: Browser) -> None:

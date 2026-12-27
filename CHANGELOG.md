@@ -23,6 +23,7 @@ Notable changes to drydock. Versions follow [semantic versioning](https://semver
 - Forms that need a recent password ask for it before you fill them in, and changing only the security setting of an email target is no longer ignored.
 - Lists that refresh by themselves wait while you use the keyboard in them or an action runs. Going back keeps favourites and folded menus, and the "Settings saved" note goes away.
 - An IPv6 address works in `DRYDOCK_BASE_URL`.
+- The dashboard's failure count and "Needs attention" include failed updates and restores, not only backups, and the count links to exactly the runs it counts.
 
 ### New features
 - Prune images on a schedule: every day, on chosen days, weekly, or monthly, on every enabled host, untagged images or every unused one. Off by default (**Admin > Settings**).
