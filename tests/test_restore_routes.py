@@ -506,6 +506,41 @@ async def test_only_an_admin_dismisses_a_failed_restore(admin: Browser) -> None:
     assert f'href="/runs/{ids["restore"]}"' in page and f'href="/runs/{ids["update"]}"' not in page
 
 
+async def test_dismiss_all_takes_the_listed_runs_the_user_may_dismiss(admin: Browser) -> None:
+    def add(kind: str, status: str = "failed") -> int:
+        admin.sql(
+            "INSERT INTO runs (job_id, kind, status, stopped_containers_json, created_at)"
+            " VALUES (NULL, ?, ?, '[]', datetime('now'))",
+            (kind, status),
+        )
+        return admin.sql("SELECT max(id) FROM runs")[0][0]
+
+    def dismissed() -> set[int]:
+        return {i for (i,) in admin.sql("SELECT id FROM runs WHERE dismissed_at IS NOT NULL")}
+
+    button = 'action="/runs/dismiss"'
+    restore, backup = add("restore"), add("backup")
+    assert button in (await admin.get("/")).text
+    await login_as(admin, "olga", "operator")
+    assert button not in (await admin.get("/")).text  # one run olga may dismiss
+    update, running = add("update", "interrupted"), add("backup", "running")
+    page = (await admin.get("/")).text
+    listed = {int(i) for i in re.findall(r'name="run_id" value="(\d+)"', page)}
+    assert button in page and listed == {backup, update}
+    later = add("backup")  # failed after the page was loaded
+    ids = {"run_id": [str(i) for i in (restore, backup, update, running)]}
+    response = await admin.post("/runs/dismiss", ids)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert dismissed() == {backup, update}
+    assert audits(admin, "run.dismiss") == ["success", "success"]
+    for bad in ({}, {"run_id": "0"}, {"run_id": str(2**63)}):
+        assert (await admin.post("/runs/dismiss", bad)).status_code == 422
+    await admin.login("admin")
+    await admin.post("/runs/dismiss", {"run_id": [str(restore), str(later)]})
+    assert dismissed() == {backup, update, restore, later}
+    assert "Needs attention" not in (await admin.get("/")).text
+
+
 async def test_restore_routes_refuse_other_runs(admin: Browser, fakes: Fakes) -> None:
     """A backup run's ID, or no run's, is not a restore: 404, and nothing is recorded."""
     host_id, _ = await ready(admin, fakes)

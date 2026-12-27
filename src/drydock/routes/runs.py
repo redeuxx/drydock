@@ -21,8 +21,9 @@ from typing import Annotated, Any
 from urllib.parse import urlencode
 
 import anyio.from_thread
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -47,6 +48,8 @@ router = APIRouter(prefix="/runs")
 
 Viewer = Annotated[Auth, Depends(require_role(Role.viewer))]
 Operator = Annotated[Auth, Depends(require_role(Role.operator))]
+
+RunId = Annotated[int, Field(ge=1, le=2**63 - 1)]  # what SQLite can hold
 
 PAGE_SIZE = 100
 PAGE_LOG_LIMIT = 1024 * 1024  # the run page shows at most this much; polling continues after
@@ -327,6 +330,34 @@ def cancel_run(
         db.refresh(run)
         return run_page(request, db, auth, run, 409, error="This run is not in progress.")
     return see_other(request, f"/runs/{run.id}")
+
+
+@router.post("/dismiss")
+def dismiss_runs(
+    request: Request,
+    auth: Operator,
+    run_id: Annotated[list[RunId], Form(max_length=PAGE_SIZE)],
+    db: Session = Depends(get_db),
+) -> Response:
+    """Dismisses the runs the dashboard showed, by ID, so one that failed since stays.
+    Leaves out what dismiss_run would refuse: open runs and, below admin, restores."""
+    query = select(Run).where(
+        Run.id.in_(run_id), Run.dismissed_at.is_(None), Run.status.not_in(OPEN_STATUSES)
+    )
+    if auth.user.role < Role.admin:
+        query = query.where(Run.kind != "restore")
+    for run in db.scalars(query.order_by(Run.id)).all():
+        run.dismissed_at = utcnow()
+        audit.record(
+            db,
+            actor=auth.user.username,
+            action="run.dismiss",
+            target=f"run:{run.id}",
+            ip=client_ip(request),
+            details={"job_id": run.job_id, "status": run.status},
+        )
+    db.commit()
+    return see_other(request, "/")
 
 
 @router.post("/{run_id}/dismiss")

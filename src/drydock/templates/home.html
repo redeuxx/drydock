@@ -6,7 +6,18 @@
 {% if failed %}
 <section class="card mb-4 border border-error/40 bg-base-100" aria-labelledby="failed-heading">
   <div class="card-body gap-1 p-4">
-    <h2 id="failed-heading" class="card-title">Needs attention</h2>
+    {% set dismissable = failed if auth.user.role >= Role.admin else failed|rejectattr("kind", "equalto", "restore")|list %}
+    <div class="flex flex-wrap items-center gap-x-2">
+      <h2 id="failed-heading" class="card-title">Needs attention</h2>
+      {% if undismissed_count > failed|length %}<span class="text-sm opacity-70">newest {{ failed|length }} of {{ undismissed_count }}</span>{% endif %}
+      {% if auth.user.role >= Role.operator and dismissable|length > 1 %}
+      <form method="post" action="/runs/dismiss" hx-post="/runs/dismiss" hx-nonce="{{ csp_nonce }}" class="ml-auto">
+        <input type="hidden" name="csrf_token" value="{{ auth.csrf_token }}">
+        {% for run in dismissable %}<input type="hidden" name="run_id" value="{{ run.id }}">{% endfor %}
+        {{ submit("Dismiss all", "btn-ghost btn-xs", "the " ~ dismissable|length ~ " runs listed") }}
+      </form>
+      {% endif %}
+    </div>
     <ul class="flex flex-col gap-1 text-sm">
       {% for run in failed %}
       <li class="flex flex-wrap items-center gap-x-2"><span><a class="link" href="/runs/{{ run.id }}">Run #{{ run.id }}</a> {% if run.kind == "update" %}(update of {{ run.target_label or "containers" }}){% elif run.kind == "restore" %}(restore{% if run.archive_name %} of <span class="break-all">{{ run.archive_name }}</span>{% endif %}){% else %}of {{ names.get(run.job_id, "a deleted job") }}{% if run.target_label %} ({{ run.target_label }}){% endif %}{% endif %} {{ run_status_badge(run.status) }} <span class="opacity-70">{{ run.created_at|ago }}{% if run.error %}: {{ run.error|truncate(120) }}{% endif %}</span></span>

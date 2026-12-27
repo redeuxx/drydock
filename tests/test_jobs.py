@@ -1072,6 +1072,20 @@ async def test_the_failure_count_matches_the_runs_it_links_to(admin: Browser) ->
     assert (await admin.get("/runs?days=0")).status_code == 422
 
 
+async def test_the_dashboard_says_when_it_lists_only_the_newest_failures(admin: Browser) -> None:
+    for _ in range(10):
+        admin.sql(
+            "INSERT INTO runs (job_id, kind, status, stopped_containers_json, created_at)"
+            " VALUES (NULL, 'backup', 'failed', '[]', datetime('now'))"
+        )
+    page = (await admin.get("/")).text
+    assert "newest 8 of 10" in page and page.count('name="run_id"') == 8
+    admin.sql("UPDATE runs SET dismissed_at = datetime('now') WHERE id <= 2")
+    page = (await admin.get("/")).text
+    assert "Needs attention" in page and "newest 8" not in page
+    assert 'text-error">10</p>' in page  # the count keeps the dismissed ones
+
+
 async def test_a_jobs_target_runs_are_one_job_run(admin: Browser) -> None:
     job_id = await add_job(admin, "rigel")
     # One clock reading for all three: separate 'now's can straddle a second on a slow runner,

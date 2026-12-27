@@ -117,19 +117,17 @@ def home(request: Request, auth: Viewer, db: Session = Depends(get_db)) -> Respo
         ),
         RECENT,
     )
+    failures = (Run.status.in_(("failed", "interrupted")), Run.created_at >= since)
     failed = db.scalars(
         select(Run)
-        .where(Run.status.in_(("failed", "interrupted")))
-        .where(Run.created_at >= since, Run.dismissed_at.is_(None))
+        .where(*failures, Run.dismissed_at.is_(None))
         .order_by(Run.id.desc())
         .limit(RECENT)
     ).all()
-    failed_count = db.scalar(
-        select(func.count())
-        .select_from(Run)
-        .where(Run.status.in_(("failed", "interrupted")))
-        .where(Run.created_at >= since)
-    )
+    # count(dismissed_at) skips the NULLs: the runs dismissed.
+    failed_count, dismissed_count = db.execute(
+        select(func.count(), func.count(Run.dismissed_at)).select_from(Run).where(*failures)
+    ).one()
     active = db.scalar(
         select(func.count()).select_from(Run).where(Run.status.in_(("queued", "running")))
     )
@@ -158,7 +156,8 @@ def home(request: Request, auth: Viewer, db: Session = Depends(get_db)) -> Respo
         "recent": recent,
         "failed": failed,
         "failure_days": FAILURE_DAYS,
-        "failed_count": failed_count or 0,
+        "failed_count": failed_count,
+        "undismissed_count": failed_count - dismissed_count,
         "active": active or 0,
         "upcoming": upcoming,
         "backup_count": backups[0],
